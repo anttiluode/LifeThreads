@@ -285,7 +285,7 @@ function titles() {
 }
 function load(text) {
   const d = F.build(text); if (!d.P.length) throw Error('No people were found in that file. Is it a GEDCOM (.ged) file?');
-  D = d; geo = F.places(D.P, window.MY_PLACES); finnish = geo.spots.slice(0, 5).some(s => s.la > 59.7 && s.la < 70.2 && s.lo > 20 && s.lo < 31.6);
+  D = d; geo = F.places(D.P, window.MY_PLACES); finnish = geo.finnish;
   Y0 = Math.floor((D.P.reduce((m, p) => Math.min(m, p.b), 9999) - 5) / 10) * 10; Y1 = NOW; alive = Array(Y1 - Y0 + 1).fill(0);
   for (const p of D.P) for (let y = Math.max(Y0, Math.min(p.s1, 9999)); y <= Math.min(Y1, p.s2); y++) alive[y - Y0]++;
   $('#yr').min = Y0; $('#yr').max = Y1; setLand(); for (const e of ['#views', '#tools', '#legend', '#time']) $(e).hidden = false; $('#start').hidden = true;

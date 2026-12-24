@@ -175,7 +175,7 @@ function gaz() {
   for (const l of (root.GAZ || '').split('\n')) { const [n, la, lo, cc, reg, pop] = l.split('|'); if (!n) continue; const k = norm(n), o = {n, la: +la, lo: +lo, cc, reg, pop: +pop}; IDX.has(k) ? IDX.get(k).push(o) : IDX.set(k, [o]); }
   return IDX;
 }
-const CC = {finland:'FI',suomi:'FI',sweden:'SE',sverige:'SE',ruotsi:'SE',norway:'NO',norge:'NO',estonia:'EE',viro:'EE',denmark:'DK',germany:'DE',deutschland:'DE',russia:'RU',canada:'CA',usa:'US','united states':'US',england:'GB',scotland:'GB',uk:'GB',ireland:'IE',france:'FR',italy:'IT',spain:'ES',poland:'PL',netherlands:'NL',australia:'AU'};
+const CC = {finland:'FI',suomi:'FI',sweden:'SE',sverige:'SE',ruotsi:'SE',norway:'NO',norge:'NO',estonia:'EE',viro:'EE',denmark:'DK',germany:'DE',deutschland:'DE',russia:'RU',canada:'CA',usa:'US','united states':'US',england:'GB',scotland:'GB',uk:'GB',ireland:'IE',france:'FR',italy:'IT',spain:'ES',poland:'PL',netherlands:'NL',australia:'AU',espana:'ES',mexico:'MX',argentina:'AR',brazil:'BR',brasil:'BR',chile:'CL',colombia:'CO',peru:'PE',venezuela:'VE',uruguay:'UY',paraguay:'PY',bolivia:'BO',ecuador:'EC',cuba:'CU',guatemala:'GT','costa rica':'CR','puerto rico':'PR',portugal:'PT',italia:'IT',polska:'PL',nederland:'NL',belgium:'BE',austria:'AT',switzerland:'CH',hungary:'HU',greece:'GR',ukraine:'UA',lithuania:'LT',latvia:'LV',iceland:'IS',wales:'GB','united kingdom':'GB','great britain':'GB','united states of america':'US',india:'IN',china:'CN',japan:'JP',philippines:'PH','south africa':'ZA','new zealand':'NZ',israel:'IL',turkey:'TR'};
 const ST = {alabama:'AL',alaska:'AK',arizona:'AZ',arkansas:'AR',california:'CA',colorado:'CO',connecticut:'CT',florida:'FL',georgia:'GA',idaho:'ID',illinois:'IL',indiana:'IN',iowa:'IA',kansas:'KS',kentucky:'KY',louisiana:'LA',maine:'ME',maryland:'MD',massachusetts:'MA',michigan:'MI',minnesota:'MN',mississippi:'MS',missouri:'MO',montana:'MT',nebraska:'NE',nevada:'NV','new york':'NY',ohio:'OH',oklahoma:'OK',oregon:'OR',pennsylvania:'PA',tennessee:'TN',texas:'TX',utah:'UT',virginia:'VA',washington:'WA',wisconsin:'WI',wyoming:'WY',ontario:'ON',quebec:'QC',manitoba:'MB',alberta:'AB'};
 const CAP = {ON:'08',QC:'10',MB:'03',AB:'01'};
 const ALIAS = {'helsingin pit':'vantaa','helsingin pitaja':'vantaa','helsingin mlk':'vantaa','helsingin maalaiskunta':'vantaa','helsinge':'vantaa'};   // the rural parish was renamed Vantaa in the 1970s
@@ -219,14 +219,16 @@ function places(P, override) {
     }
     if (!hit && st && STC[st]) { hit = {n: Object.keys(ST).find(k => ST[k] === st).replace(/\b\w/g, x => x.toUpperCase()), la: STC[st][0], lo: STC[st][1]}; how = 'state'; }
     if (hit?.amb) odd.push({r, n, why: 'ambiguous'});
-    else if (hit) { res.set(r, {name: hit.n, la: hit.la, lo: hit.lo, how}); if (how === 'spelling') odd.push({r, n, why: 'spelling', to: hit.n}); }
+    else if (hit) { res.set(r, {name: hit.n, la: hit.la, lo: hit.lo, cc: hit.cc, how}); if (how === 'spelling') odd.push({r, n, why: 'spelling', to: hit.n}); }
     else odd.push({r, n, why: 'missing'});
   }
   // stays: where a person was, by year
   const cc = new Map(); for (const p of P) { p.stays = []; for (const e of [...p.events, ...p.fams.flatMap(f => f.events)]) { const h = e.place && res.get(e.place); if (!h) continue;
       const y = e.date ? e.date.y : e.tag === 'BIRT' ? p.b : e.tag === 'DEAT' || e.tag === 'BURI' ? p.e : null; if (y != null) p.stays.push({y, h}); }
     p.stays.sort((a, b) => a.y - b.y); for (const s of p.stays) { const k = s.h.name + s.h.la + s.h.lo; const o = cc.get(k) || {...s.h, who: new Set()}; o.who.add(p); cc.set(k, o); } }
-  return {res, odd, spots: [...cc.values()].sort((a, b) => b.who.size - a.who.size)};
+  // Finnish history is shown only when more than half of the people with a place have a Finnish one
+  const some = P.filter(p => p.stays.length), finnish = some.length > 0 && some.filter(p => p.stays.some(s => s.h.cc === 'FI')).length > some.length / 2;
+  return {res, odd, finnish, spots: [...cc.values()].sort((a, b) => b.who.size - a.who.size)};
 }
 
 /* ---------- what the file says ---------- */

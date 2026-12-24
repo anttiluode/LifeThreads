@@ -74,4 +74,9 @@ T('merge joins Heikki and Henrik, keeps the fuller date', () => { assert.equal(j
 T('merge keeps both when dates disagree', () => assert(/1930 in MyHeritage, 1931 in Geni/.test(jn('Heikki')[0].diff.join())));
 T('merge does not join different mothers, and says so', () => { assert.equal(jn('Riitta').length + jn('Olga').length, 2); assert.equal(mg.report.apart.length, 1); });
 T('merge does not join two sisters called Anna', () => assert.equal(jn('Anna').length, 2));
+const fam = pl => { const d = F.build('0 HEAD\n' + pl.map((x, i) => `0 @I${i}@ INDI\n1 NAME P${i} /X/\n1 BIRT\n2 DATE ${1800 + i}\n2 PLAC ${x}\n`).join('')); return F.places(d.P); };
+T('Finnish history only for mostly Finnish families', () => {
+  for (const [name, pl] of Object.entries({usa: ['Chicago, Illinois, USA', 'Boston, Massachusetts, USA', 'Duluth, Minnesota, USA', 'Vaasa, Finland'], spain: ['Sevilla, España', 'Granada, España', 'Córdoba, España'], south: ['Buenos Aires, Argentina', 'Córdoba, Argentina', 'Lima, Peru', 'São Paulo, Brazil'], sweden: ['Uppsala, Sweden', 'Falun, Sweden'], none: ['Nowhereville']})) assert.equal(fam(pl).finnish, false, name);
+  assert.equal(fam(['Kitee', 'Vihti, Finland', 'Boston, Massachusetts, USA']).finnish, true); });
+T('the same town name goes to the right country', () => { const at = p => fam([p]).res.get(p); assert(at('Córdoba, España').lo > -6); assert(at('Córdoba, Argentina').lo < -60); });
 console.log(n + ' tests passed');
