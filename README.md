@@ -15,7 +15,7 @@ own computer: it is never uploaded.
 - **Roots.** One person at the centre, ancestors winding outward and down into the past.
 - **Loom.** The same threads laid flat, father's side to the left and mother's to the right.
 - **Land.** The real, curved Earth seen from close by, with its mountains and valleys. Time rises from the ground:
-  threads stand where people lived and bend when they moved.
+  threads stand where people lived and bend when they moved. Drag to move it; north stays up. The right mouse button turns and tilts, and **From above** shows it as a plain map.
 - **Globe.** The same on the whole Earth, for families that crossed oceans.
 
 Mountains are drawn taller than they are, and the page says by how much.
@@ -42,6 +42,7 @@ against sources. The translations have not been read by native speakers. Correct
 
 - A bright thread is backed by dates in the file. A faint one only marks where a person
   probably belongs, so that the tree holds together. Faint parts are never given a year.
+- Former names work too: `Sorquitten, Kr. Sensburg, Ostpreußen` is found in Poland and shown as Sorquitten (Sorkwity). The same goes for Hungarian names in Slovakia and Romania, Polish names in Lithuania and Ukraine, and Finnish names in Karelia. Adding the province or *Kreis* helps when a name is common.
 - A place name shared by several places is left off the map and listed, not chosen for you.
   A village that is not in the list is drawn at its parish, and one known only by country at the middle of it.
 - **Things to check** lists what does not fit: a child born after its mother died, a parent aged 12,
@@ -83,8 +84,8 @@ loaded in a few seconds on one ordinary PC, but a crowd that size is hard to rea
 
 Tests: `node tests/test.js`
 
-`tools/build_places.js` rebuilds the place files from GeoNames downloads.
+`tools/build_places.js` rebuilds the place files from GeoNames downloads, and `tools/build_old_names.js` the former names.
 
-Place names: [GeoNames](https://www.geonames.org), CC BY 4.0. Map lines: Natural Earth, public domain.
+Place names: [GeoNames](https://www.geonames.org), CC BY 4.0. Former names: GeoNames and [Wikidata](https://www.wikidata.org), CC0. Map lines: Natural Earth, public domain.
 Heights: NOAA ETOPO1, public domain (`tools/build_relief.py`).
 3D: three.js, MIT. This project: MIT.

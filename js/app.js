@@ -18,19 +18,24 @@ const U = {uM: {value: 1}, uS: {value: 1}, uYear: {value: 3000}, uRes: {value: n
 const C = {x: 0, y: 0, z: 0, d: 300, a: .6, e: .35}, T = {...C};
 let tilt = 0; const up3 = new THREE.Vector3(), off3 = new THREE.Vector3(), Y3 = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion();
 function camera(dt) {
-  if ($('#c-turn').checked && !drag) T.a += dt * .035;
+  if ($('#c-turn').checked && !drag) T.a += dt * .035; compass();
   const k = calm ? 1 : 1 - Math.exp(-dt * (drag ? 9 : 2.1)); let m = 0;
   const cap = calm || drag ? 1e9 : dt, lim = {a: .28 * cap, e: .2 * cap, d: C.d * .45 * cap, x: C.d * .3 * cap, y: C.d * .3 * cap, z: C.d * .3 * cap}; let v = 0;   // a speed limit, so nothing rushes past
   for (const q in C) { const d = T[q] - C[q], s = clamp(d * k, -lim[q], lim[q]); C[q] += s; m = Math.max(m, Math.abs(d)); v = Math.max(v, Math.abs(s) / Math.max(dt, .001) / (q === 'a' || q === 'e' ? .16 : C.d * .2)); }
   const go = clamp(v, 0, 1), dv = go - U.uMove.value; U.uMove.value += Math.abs(dv) < .004 ? dv : dv * (1 - Math.exp(-dt * 3)); if (dv) m = Math.max(m, .01);   // background threads dim while the view travels
   const ce = Math.cos(C.e); const gw = view === 'land' ? 1 : 0; tilt += Math.abs(gw - tilt) < .003 ? gw - tilt : (gw - tilt) * (calm ? 1 : k); if (tilt !== gw) m = 1;
   up3.set(C.x, C.y - EA.land.y, C.z); if (view === 'land' && D) { const l = up3.length(), lo = EA.land.R + 1; if (l < lo) { up3.multiplyScalar(lo / l); C.x = up3.x; C.y = up3.y + EA.land.y; C.z = up3.z; } }   // glide over the ground, not through it
-  up3.normalize().multiplyScalar(tilt); up3.y += 1 - tilt; up3.normalize(); turn.setFromUnitVectors(Y3, up3); off3.set(Math.sin(C.a) * ce, Math.sin(C.e), Math.cos(C.a) * ce).multiplyScalar(C.d).applyQuaternion(turn); cam.up.copy(up3); cam.position.set(C.x, C.y, C.z).add(off3); cam.lookAt(C.x, C.y, C.z);
+  up3.normalize().multiplyScalar(tilt); up3.y += 1 - tilt; up3.normalize(); turnBasis(); off3.set(Math.sin(C.a) * ce, Math.sin(C.e), Math.cos(C.a) * ce).multiplyScalar(C.d).applyQuaternion(turn); cam.up.copy(up3); cam.position.set(C.x, C.y, C.z).add(off3); cam.lookAt(C.x, C.y, C.z);
   cam.updateMatrixWorld(); U.uFar.value = C.d; scene.fog.near = C.d * .9; scene.fog.far = C.d * 2.3; return m > .002;
 }
 let shiftX = 0, shiftY = 0; function sideways(dt) {   // slide the picture over when the card is open, so the person is not hidden behind it
   const g = $('#card').hidden || innerWidth < 820 ? 0 : 165, d = g - shiftX, gy = view === 'globe' && !sel ? -innerHeight * .13 : 0, dy = gy - shiftY; if (Math.abs(d) < .2 && shiftX === g && Math.abs(dy) < .2 && shiftY === gy) return false; shiftY = Math.abs(dy) < .2 ? gy : shiftY + dy * (calm ? 1 : 1 - Math.exp(-dt * 2.5)); shiftX = Math.abs(d) < .2 ? g : shiftX + d * (calm ? 1 : 1 - Math.exp(-dt * 2.5));
   cam.setViewOffset(innerWidth, innerHeight, shiftX, shiftY, innerWidth, innerHeight); return true; }
+/* north stays up on the land: the camera's own directions are east, up and south at the place it looks at */
+const S3 = new THREE.Vector3(), E3 = new THREE.Vector3(), M4 = new THREE.Matrix4();
+function turnBasis() { S3.set(-ax[1] * tilt, -ay[1] * tilt, -az[1] * tilt); S3.z += 1 - tilt; S3.addScaledVector(up3, -S3.dot(up3)); if (S3.lengthSq() < 1e-6) { turn.setFromUnitVectors(Y3, up3); return; } S3.normalize(); E3.crossVectors(up3, S3); turn.setFromRotationMatrix(M4.makeBasis(E3, up3, S3)); }
+const above = () => { const on = T.e < 1.3, r = Math.hypot(T.x, T.y - EA.land.y, T.z), q = (EA.land.R + 6) / r; if (on) { T.x *= q; T.z *= q; T.y = (T.y - EA.land.y) * q + EA.land.y; } T.e = on ? 1.5 : .42; turnTo(0); dirty = true; };
+let needle = ''; function compass() { const show = view === 'land' && !!D, a = Math.round(C.a * 180 / Math.PI), k = show + '|' + a + '|' + (T.e > 1.3); if (k === needle) return; needle = k; $('#north').hidden = !show; $('#needle').style.transform = `rotate(${a}deg)`; $('#b-above').setAttribute('aria-pressed', T.e > 1.3); }
 const turnTo = a => { while (a - T.a > Math.PI) a -= 2 * Math.PI; while (a - T.a < -Math.PI) a += 2 * Math.PI; T.a = a; };
 
 /* ---------- where a person is in a given view and year ---------- */
@@ -198,11 +203,11 @@ function home(v = view) {
   if (v === 'roots') Object.assign(T, {x: 0, y: mid * .86, z: 0, d: Math.max(lay.maxR * 2.9, (Y1 - Y0) * hs * 1.95) * (1.6 / Math.max(asp, .7)), e: .3});
   if (v === 'loom') { Object.assign(T, {x: 0, y: mid * .9, z: 0, d: Math.max(guides.loom.userData.R * 2.45 * 1.6 / asp, (Y1 - Y0) * hs * 1.7), e: .04}); turnTo(0); }
   if (v === 'globe') { const m = geo.spots.slice(0, 60), d = [0, 0, 0]; for (const s of m) { const q = dir(s.la, s.lo); for (let j = 0; j < 3; j++) d[j] += q[j] * Math.sqrt(s.who.size); } const n = Math.hypot(...d); const tight = clamp((n / (m.reduce((a, s) => a + Math.sqrt(s.who.size), 0) || 1) - .9) * 10, 0, 1); Object.assign(T, {x: 0, y: 0, z: 0, d: (455 - 95 * tight) * (1.6 / Math.max(asp, .7)), e: n ? clamp(Math.asin(d[1] / n) * .7, -1, 1) : .4}); turnTo(n ? Math.atan2(d[0], d[2]) : 0); }
-  if (v === 'land') { Object.assign(T, {x: 0, y: (Y1 - floor) * EA.land.k * .36 - clamp(500 - EA.land.R, 0, 350) * .6, z: 0, d: (365 + 40000 / EA.land.R) * (1.6 / Math.max(asp, .7)), e: .42}); turnTo(.25); }
+  if (v === 'land') { Object.assign(T, {x: 0, y: (Y1 - floor) * EA.land.k * .36 - clamp(500 - EA.land.R, 0, 350) * .6, z: 0, d: (365 + 40000 / EA.land.R) * (1.6 / Math.max(asp, .7)), e: .42}); turnTo(0); }
 }
 function hint() {
   let s = t('h_' + (onMap(view) ? 'land' : view)); if (onMap(view)) { const off = D.P.filter(p => !placed(p)).length, wide = D.P.filter(p => placed(p) && p.stays.every(x => x.h.how === 'region' || x.h.how === 'country')).length; if (off) s += ' ' + t('h_none', {n: nf(off)}); if (wide) s += ' ' + t('h_wide', {n: nf(wide)}); s += ' ' + t('h_tall', {n: EA[view].x}); }
-  $('#hint').textContent = s; }
+  if (view === 'land') s += ' ' + t('h_drag'); $('#hint').textContent = s; }
 function setView(v) {
   view = v; for (const b of $('#views').children) b.setAttribute('aria-pressed', b.dataset.v === v);
   lives.move(v); links.move(v); beads.move(v); U.uM.value = calm ? 1 : 0; morph = U.uM.value; if (calm) U.uDim.value = 1;
@@ -211,7 +216,7 @@ function setView(v) {
 let morph = 1, mark = 1;
 function focus(p) { const o = at(p, (p.b + p.e) / 2, view, [0, 0, 0]); if (onMap(view) && !placed(p)) return home();
   if (view === 'globe') { const n = Math.hypot(...o), la = Math.asin(o[1] / n) / rad; Object.assign(T, {x: o[0], y: o[1], z: o[2], d: 75, e: clamp((la - 42) * rad, -1.35, 1.35)}); turnTo(Math.atan2(o[0], o[2])); dirty = true; return; }
-  Object.assign(T, {x: o[0], y: o[1], z: o[2], d: view === 'loom' ? 95 : 105, e: view === 'loom' ? .06 : .24}); if (view === 'roots' && p.depth > 0) turnTo(Math.atan2(o[0], o[2])); if (view === 'loom') turnTo(0); dirty = true; }
+  Object.assign(T, {x: o[0], y: o[1], z: o[2], d: view === 'loom' ? 95 : 105, e: view === 'loom' ? .06 : .24}); if (view === 'roots' && p.depth > 0) turnTo(Math.atan2(o[0], o[2])); if (view === 'loom' || view === 'land') turnTo(0); dirty = true; }
 
 let hot = new Set();
 function highlight() {
@@ -317,15 +322,16 @@ function pick(mx, my) { if (morph < 1) return null; let best = null, bd = 12; co
   for (const p of D.P) { if (p.b > year || (onMap(view) && !placed(p)) ) continue; let a = null; const N = onMap(view) ? 10 : view === 'roots' ? 5 : 1, e = Math.min(p.e, year);
     for (let i = 0; i <= N; i++) { at(p, p.b + (e - p.b) * i / N, view, o); const b = onMap(view) && behind(o) ? null : scr(...o); if (a && b) { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((mx - a[0]) * dx + (my - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(a[0] + dx * t - mx, a[1] + dy * t - my) + (hot.size && !hot.has(p) ? 4 : 0) + b[2] * 2 - 2; if (d < bd) { bd = d; best = p; } } a = b; } }
   return best; }
-gl.addEventListener('pointerdown', e => { if (!D) return; gl.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); drag = {x: e.clientX, y: e.clientY, m: 0, pan: e.button === 2 || e.shiftKey}; gl.classList.add('drag'); });
+gl.addEventListener('pointerdown', e => { if (!D) return; gl.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); drag = {x: e.clientX, y: e.clientY, m: 0, pan: e.button === 2 || e.shiftKey, turn: e.button === 2 || e.ctrlKey}; gl.classList.add('drag'); });
 gl.addEventListener('pointermove', e => { if (!D) return;
   if (drag && pts.has(e.pointerId)) { const q = pts.get(e.pointerId), dx = e.clientX - q[0], dy = e.clientY - q[1];
-    if (pts.size === 2) { const o = [...pts].find(x => x[0] !== e.pointerId)[1]; T.d = clamp(T.d * Math.hypot(q[0] - o[0], q[1] - o[1]) / Math.max(20, Math.hypot(e.clientX - o[0], e.clientY - o[1])), view === 'globe' && !sel ? 108 : 12, 1800); shift(dx / 2, dy / 2); }
-    else if (drag.pan || view === 'loom') shift(dx, dy); else { T.a -= dx * .0045 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1); T.e = clamp(T.e + dy * .004 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1), view === 'globe' ? -1.5 : view === 'land' ? .03 : -.5, 1.5); }
+    if (pts.size === 2) { const o = [...pts].find(x => x[0] !== e.pointerId)[1]; T.d = clamp(T.d * Math.hypot(q[0] - o[0], q[1] - o[1]) / Math.max(20, Math.hypot(e.clientX - o[0], e.clientY - o[1])), view === 'globe' && !sel ? 108 : 12, 1800); if (view === 'land') { T.e = clamp(T.e + dy * .003, .03, 1.5); shift(dx / 2, 0, true); } else shift(dx / 2, dy / 2); }
+    else if (view === 'land' && !drag.turn) shift(dx, dy, !drag.pan); else if ((drag.pan && view !== 'land') || view === 'loom') shift(dx, dy); else { T.a -= dx * .0045 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1); T.e = clamp(T.e + dy * .004 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1), view === 'globe' ? -1.5 : view === 'land' ? .03 : -.5, 1.5); }
     pts.set(e.pointerId, [e.clientX, e.clientY]); drag.m += Math.abs(dx) + Math.abs(dy); dirty = true; $('#tip').style.display = 'none'; return; }
   const p = pick(e.clientX, e.clientY), tip = $('#tip'); if (p !== hover) { hover = p; dirty = true; gl.classList.toggle('on', !!p); if (p) tip.innerHTML = `${esc(nm(p))}<small>${span(p)}</small><small>${esc(rel_(p))}</small>`; tip.style.display = p ? 'block' : 'none'; }
   if (p) { tip.style.left = Math.min(innerWidth - 270, e.clientX + 14) + 'px'; tip.style.top = Math.min(innerHeight - 80, e.clientY + 14) + 'px'; } });
-function shift(dx, dy) { const k = C.d * 2 * Math.tan(cam.fov * Math.PI / 360) / innerHeight; const flat = view === 'land' && C.e > .5, w = new THREE.Vector3(-Math.cos(C.a) * dx * k, flat ? 0 : dy * k, Math.sin(C.a) * dx * k); if (flat) { w.x -= Math.sin(C.a) * dy * k; w.z -= Math.cos(C.a) * dy * k; } w.applyQuaternion(turn);
+function shift(dx, dy, map) {   // map: along the ground, like any map
+  const k = C.d * 2 * Math.tan(cam.fov * Math.PI / 360) / innerHeight; const flat = map || view === 'land' && C.e > .5; if (map) dy /= Math.max(.35, Math.sin(C.e)); const w = new THREE.Vector3(-Math.cos(C.a) * dx * k, flat ? 0 : dy * k, Math.sin(C.a) * dx * k); if (flat) { w.x -= Math.sin(C.a) * dy * k; w.z -= Math.cos(C.a) * dy * k; } w.applyQuaternion(turn);
   const y0 = view === 'land' ? EA.land.y : 0, r0 = Math.hypot(T.x, T.y - y0, T.z); T.x += w.x; T.y += w.y; T.z += w.z; if (view === 'land') { const q = (flat ? r0 : r0 + dy * k) / Math.hypot(T.x, T.y - y0, T.z); T.x *= q; T.z *= q; T.y = (T.y - y0) * q + y0; } }
 const up = e => { if (drag && drag.m < 6 && e.type === 'pointerup' && pts.size === 1) { const p = pick(e.clientX, e.clientY); if (p) select(p); else if (sel || tour) { tour = null; select(null); } } pts.delete(e.pointerId); if (!pts.size) { drag = null; gl.classList.remove('drag'); } };
 gl.addEventListener('pointerup', up); gl.addEventListener('pointercancel', up); gl.addEventListener('contextmenu', e => e.preventDefault());
@@ -336,6 +342,7 @@ $('#card').addEventListener('click', e => { const b = e.target.closest('button')
   if (b.classList.contains('x')) { tour = null; select(null); } else if (b.dataset.p) select(D.P[+b.dataset.p]); else if (b.dataset.e) openPanel(showEvent, +b.dataset.e); else if (b.dataset.s) savePage(b.dataset.s === '1').catch(e => card(`<p>${esc(e.message)}</p>`));
   else ({prev: () => tour.i > 0 && select(tour.line[tour.i - 1]), next: () => tour.i < tour.line.length - 1 && select(tour.line[tour.i + 1]), stop: () => { tour = null; select(sel, false); }, line: () => walk(F.pathBetween(sel).reverse(), 0), center: () => center(sel)})[b.dataset.a]?.(); });
 $('#views').addEventListener('click', e => e.target.dataset.v && e.target.dataset.v !== view && setView(e.target.dataset.v));
+$('#b-north').onclick = () => { turnTo(0); dirty = true; }; $('#b-above').onclick = above;
 $('#b-line').onclick = () => walk(F.deepest(me)); $('#b-facts').onclick = () => openPanel(showFacts); $('#b-check').onclick = () => openPanel(showChecks); $('#b-hist').onclick = () => openPanel(showHist); $('#b-share').onclick = () => openPanel(showShare); $('#b-pic').onclick = savePicture;
 $('#evs').onclick = e => e.target.dataset.e && openPanel(showEvent, +e.target.dataset.e);
 $('#c-live').onchange = e => { hideLiving = e.target.checked; refresh(); };
