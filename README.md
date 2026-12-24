@@ -14,10 +14,13 @@ own computer: it is never uploaded.
 
 - **Roots.** One person at the centre, ancestors winding outward and down into the past.
 - **Loom.** The same threads laid flat, father's side to the left and mother's to the right.
-- **Land.** A map with time rising from it. Threads stand where people lived and bend when they moved.
+- **Land.** The real, curved Earth seen from close by, with its mountains and valleys. Time rises from the ground:
+  threads stand where people lived and bend when they moved.
 - **Globe.** The same on the whole Earth, for families that crossed oceans.
 
-![The same invented family on the globe](sample/globe.png)
+Mountains are drawn taller than they are, and the page says by how much.
+
+![The same invented family standing on the land](sample/land.png)
 
 **Grow** plays the family from its first year to today. **Walk the deepest line** goes back one
 parent at a time. Click anyone to see how they are related, or to put them at the centre.
@@ -83,4 +86,5 @@ Tests: `node tests/test.js`
 `tools/build_places.js` rebuilds the place files from GeoNames downloads.
 
 Place names: [GeoNames](https://www.geonames.org), CC BY 4.0. Map lines: Natural Earth, public domain.
+Heights: NOAA ETOPO1, public domain (`tools/build_relief.py`).
 3D: three.js, MIT. This project: MIT.

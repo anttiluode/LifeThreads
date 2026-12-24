@@ -108,6 +108,9 @@ function history(P, people) {
     const who = by[cc].filter(p => { if (p.s1 > +b || p.s2 < +a) return false; let s = p.stays[0]; for (const x of p.stays) if (x.y <= +b) s = x; return s.h.cc === cc; }); if (who.length) out.push({a: +a, b: +b, en, own, cc, who}); }
   return {events: out.sort((x, y) => y.who.length - x.who.length), none};
 }
+/* the middle of the family: between the two busiest areas, so that the first view holds both */
+function middle(spots) { const w = spots.length ? spots : [{la: 30, lo: 10, who: {size: 1}}], med = k => { const a = w.flatMap(s => Array(s.who.size).fill(s[k])).sort((x, y) => x - y); return a[a.length >> 1]; };
+  let la = med('la'), lo = med('lo'); const far = w.find(s => Math.abs(s.la - la) + Math.abs(s.lo - lo) > 2 && Math.abs(s.lo - lo) < 14); if (far) { la = (la + far.la) / 2; lo = (lo + far.lo) / 2; } return {la, lo}; }
 const countryName = (cc, lang) => { try { return new Intl.DisplayNames([lang || 'en'], {type: 'region'}).of(cc); } catch { return cc; } };
-root.Places = {prepare, resolve, history, countryName, read}; if (typeof module !== 'undefined') module.exports = root.Places;
+root.Places = {prepare, resolve, history, middle, countryName, read}; if (typeof module !== 'undefined') module.exports = root.Places;
 })(typeof window !== 'undefined' ? window : globalThis);

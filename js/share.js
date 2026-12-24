@@ -16,12 +16,13 @@ function clean(text, hide) {
     out.push(...keep.map(l => l.replace(/[\w.+-]+@@?[\w-]+(\.[\w-]+)+/g, ''))); }
   return {text: out.join('\n'), hidden: alive.size};
 }
-async function page(get, text, places, hide, rootId, lang) {
+async function page(get, text, places, hide, rootId, lang, squares) {
   const tag = s => '<' + 'script>' + s + '</' + 'script>', c = clean(text, hide), js = s => s.replace(/<\/(?=script)/gi, '<\\/'), json = v => JSON.stringify(v).replace(/<\//g, '<\\/').replace(/<(?=!)/g, '\\u003c'); const still = {};
   for (const p of F.build(c.text).P) for (const e of [...p.events, ...p.fams.flatMap(f => f.events)]) if (places[e.place]) still[e.place] = places[e.place];
   let h = await get('index.html'); const css = await get('style.css'); h = h.replace('<link rel="stylesheet" href="style.css">', () => '<style>' + css + '</style>');
   const data = `window.MY_GED=${json(c.text)};window.MY_RESOLVED=${json(still)};window.MY_ROOT=${json(rootId)};window.MY_LANG=${json(lang || 'en')};`;
   for (const m of [...h.matchAll(/<(?:script) src="([^"]+)"><\/script>/g)]) { const code = await get(m[1]); h = h.replace(m[0], () => (m[1].endsWith('app.js') ? tag(data) + '\n' : '') + tag(js(code))); }
+  for (const n of ['world', ...squares || []]) try { const d = await get('data/relief/' + n + '.js'); h = h.replace(tag(data), () => tag(data) + '\n' + tag(d)); } catch { /* a square that is all sea has no file */ }
   return h;
 }
 root.Share = {clean, page}; if (typeof module !== 'undefined') module.exports = root.Share;

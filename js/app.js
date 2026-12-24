@@ -8,21 +8,24 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const nf = n => n.toLocaleString(Wd.lang);
 
-let D = null, me, rel, lay, geo, view = 'roots', sel = null, hover = null, hideLiving = false, tour = null, Y0, Y1, year, playing = false, hist = {events: [], none: []}, hs = .36, gs = .2, panel = null;
-let midLa = 30, midLo = 0, proj, lives, links, beads, guides = {}, dirty = true;
+let D = null, me, rel, lay, geo, view = 'roots', sel = null, hover = null, hideLiving = false, tour = null, Y0, Y1, year, playing = false, hist = {events: [], none: []}, hs = .36, panel = null;
+let ground = null, midLa = 30, midLo = 0, lives, links, beads, guides = {}, dirty = true;
 const renderer = new THREE.WebGLRenderer({canvas: $('#gl'), antialias: true, alpha: true}); renderer.setClearColor(0, 0);
 const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x141d30, 1, 1000); const cam = new THREE.PerspectiveCamera(42, 1, 1, 4000);
 const U = {uM: {value: 1}, uS: {value: 1}, uYear: {value: 3000}, uRes: {value: new THREE.Vector2()}, uDpr: {value: 1}, uPx: {value: 1}, uFront: {value: 0}, uFar: {value: 600}, uDim: {value: 1}, uThin: {value: 1}, uMove: {value: 0}, uSoft: {value: 1}};
 
 /* ---------- camera: a goal, and a slow glide towards it ---------- */
 const C = {x: 0, y: 0, z: 0, d: 300, a: .6, e: .35}, T = {...C};
+let tilt = 0; const up3 = new THREE.Vector3(), off3 = new THREE.Vector3(), Y3 = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion();
 function camera(dt) {
   if ($('#c-turn').checked && !drag) T.a += dt * .035;
   const k = calm ? 1 : 1 - Math.exp(-dt * (drag ? 9 : 2.1)); let m = 0;
   const cap = calm || drag ? 1e9 : dt, lim = {a: .28 * cap, e: .2 * cap, d: C.d * .45 * cap, x: C.d * .3 * cap, y: C.d * .3 * cap, z: C.d * .3 * cap}; let v = 0;   // a speed limit, so nothing rushes past
   for (const q in C) { const d = T[q] - C[q], s = clamp(d * k, -lim[q], lim[q]); C[q] += s; m = Math.max(m, Math.abs(d)); v = Math.max(v, Math.abs(s) / Math.max(dt, .001) / (q === 'a' || q === 'e' ? .16 : C.d * .2)); }
   const go = clamp(v, 0, 1), dv = go - U.uMove.value; U.uMove.value += Math.abs(dv) < .004 ? dv : dv * (1 - Math.exp(-dt * 3)); if (dv) m = Math.max(m, .01);   // background threads dim while the view travels
-  const ce = Math.cos(C.e); cam.position.set(C.x + Math.sin(C.a) * ce * C.d, C.y + Math.sin(C.e) * C.d, C.z + Math.cos(C.a) * ce * C.d); cam.lookAt(C.x, C.y, C.z);
+  const ce = Math.cos(C.e); const gw = view === 'land' ? 1 : 0; tilt += Math.abs(gw - tilt) < .003 ? gw - tilt : (gw - tilt) * (calm ? 1 : k); if (tilt !== gw) m = 1;
+  up3.set(C.x, C.y - EA.land.y, C.z); if (view === 'land' && D) { const l = up3.length(), lo = EA.land.R + 1; if (l < lo) { up3.multiplyScalar(lo / l); C.x = up3.x; C.y = up3.y + EA.land.y; C.z = up3.z; } }   // glide over the ground, not through it
+  up3.normalize().multiplyScalar(tilt); up3.y += 1 - tilt; up3.normalize(); turn.setFromUnitVectors(Y3, up3); off3.set(Math.sin(C.a) * ce, Math.sin(C.e), Math.cos(C.a) * ce).multiplyScalar(C.d).applyQuaternion(turn); cam.up.copy(up3); cam.position.set(C.x, C.y, C.z).add(off3); cam.lookAt(C.x, C.y, C.z);
   cam.updateMatrixWorld(); U.uFar.value = C.d; scene.fog.near = C.d * .9; scene.fog.far = C.d * 2.3; return m > .002;
 }
 let shiftX = 0, shiftY = 0; function sideways(dt) {   // slide the picture over when the card is open, so the person is not hidden behind it
@@ -32,28 +35,31 @@ const turnTo = a => { while (a - T.a > Math.PI) a -= 2 * Math.PI; while (a - T.a
 
 /* ---------- where a person is in a given view and year ---------- */
 const hy = y => (y - Y0) * hs, GR = 100, rad = Math.PI / 180, dir = (la, lo) => { const c = Math.cos(la * rad); return [c * Math.sin(lo * rad), Math.sin(la * rad), c * Math.cos(lo * rad)]; };
+/* the Earth, drawn twice: whole (globe), and large and close with the family's middle on top (land). R radius, k height of a year, s step between neighbours, x how many times taller mountains are than in reality */
+const EA = {globe: {R: GR, k: .2, s: .0024, x: 18, y: 0}, land: {R: 2000, k: .36, s: 1 / 2000, x: 12, y: -2000}}; let ax = [1, 0, 0], ay = [0, 1, 0], az = [0, 0, 1];
+const put3 = (x, y, z, r, v, o) => { if (v === 'land') { o[0] = (x * ax[0] + y * ax[1] + z * ax[2]) * r; o[1] = (x * ay[0] + y * ay[1] + z * ay[2]) * r + EA.land.y; o[2] = (x * az[0] + y * az[1] + z * az[2]) * r; } else { o[0] = x * r; o[1] = y * r; o[2] = z * r; } return o; };
+const hill = (m, v) => m / 6371000 * EA[v].R * EA[v].x, rise = (h, v) => (h.m ??= Relief.height(h.la, h.lo)) && hill(h.m, v), spot = (h, v, up = 0) => put3(...dir(h.la, h.lo), EA[v].R + rise(h, v) + up, v, [0, 0, 0]);
 function at(p, y, v, o) {
   if (v === 'roots') {                  // threads lean outward going down and wind slowly around the centre, like the strands of a root
     const r = p.rr + clamp((p.b + p.e) / 2 - y, -45, 45) * .07 * Math.min(1, p.depth < 0 ? 0 : p.depth / 3), a = p.ra + (Y1 - y) * .0032;
     o[0] = Math.cos(a) * r; o[1] = hy(y); o[2] = Math.sin(a) * r; }
   else if (v === 'loom') { o[0] = (p.lx - lay.n / 2) * Math.max(.7, Math.min(1.6, 400 / lay.n)); o[1] = hy(y); o[2] = 0; }
   else {
-    const s = p.stays; if (!s.length) { if (v === 'globe') { o[0] = o[1] = 0; o[2] = 1; } else { o[0] = 0; o[1] = hy(y); o[2] = 0; } return o; }
+    const s = p.stays; if (!s.length) { return put3(0, 0, 0, 1, v, o); }
     let i = 0; while (i < s.length && s[i].y <= y) i++;
     const a = s[Math.max(0, i - 1)], b = s[Math.min(s.length - 1, i)], t = b.y > a.y ? ss(clamp((y - a.y) / (b.y - a.y), 0, 1)) : 0;
-    if (v === 'globe') {                // up means away from the middle of the Earth
-      const A = dir(a.h.la, a.h.lo), B = t ? dir(b.h.la, b.h.lo) : A, r = GR + (y - floor) * gs; let [x, q, z] = great(A, B, t); const h = Math.hypot(x, z) || 1e-6;
-      const ex = z / h, ez = -x / h, n0 = Math.hypot(x, q, z) || 1; x /= n0; q /= n0; z /= n0; const k = .0024, ux = -q * x / (h / n0), uz = -q * z / (h / n0), uy = h / n0;   // east and north on the ground, to set neighbours apart
-      x += (ex * p.ox - ux * p.oz) * k; q -= uy * p.oz * k; z += (ez * p.ox - uz * p.oz) * k; const n = r / Math.hypot(x, q, z); o[0] = x * n; o[1] = q * n; o[2] = z * n; return o; }
-    const A = proj(a.h.la, a.h.lo), B = proj(b.h.la, b.h.lo);
-    o[0] = A[0] + (B[0] - A[0]) * t + p.ox; o[1] = hy(y); o[2] = A[1] + (B[1] - A[1]) * t + p.oz;
+    {                                   // up means away from the middle of the Earth
+      const A = dir(a.h.la, a.h.lo), B = t ? dir(b.h.la, b.h.lo) : A, e = EA[v], r = e.R + (y - floor) * e.k + rise(a.h, v) * (1 - t) + (t ? rise(b.h, v) * t : 0); let [x, q, z] = great(A, B, t); const h = Math.hypot(x, z) || 1e-6;
+      const ex = z / h, ez = -x / h, k = e.s, ux = -q * x / h, uz = -q * z / h, uy = h;   // east and north on the ground, to set neighbours apart
+      x += (ex * p.ox - ux * p.oz) * k; q -= uy * p.oz * k; z += (ez * p.ox - uz * p.oz) * k; return put3(x, q, z, r / Math.hypot(x, q, z), v, o); }
   }
   return o;
 }
 function great(A, B, t) { const c = clamp(A[0] * B[0] + A[1] * B[1] + A[2] * B[2], -1, 1), w = Math.acos(c); if (w < 1e-4) return A; if (w > 3.12) { const m = [A[2] || .1, .3, -A[0] || .1], n = Math.hypot(...m), M = m.map(x => x / n); return t < .5 ? great(A, M, t * 2) : great(M, B, t * 2 - 1); } const s = Math.sin(w), a = Math.sin((1 - t) * w) / s, b = Math.sin(t * w) / s; return [A[0] * a + B[0] * b, A[1] * a + B[1] * b, A[2] * a + B[2] * b]; }
 const placed = p => p.stays.length > 0, onMap = v => v === 'land' || v === 'globe'; let floor = 0;
 /* a point between two threads; on the globe it follows the curve of the Earth */
-function mix(a, b, t, v, o, lift = 0) { for (let j = 0; j < 3; j++) o[j] = a[j] + (b[j] - a[j]) * t; if (v === 'globe') { const ra = Math.hypot(...a), rb = Math.hypot(...b), w = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), r = ra + (rb - ra) * t + (lift + w * .09) * Math.sin(t * Math.PI), g = great(a.map(x => x / ra), b.map(x => x / rb), t); o[0] = g[0] * r; o[1] = g[1] * r; o[2] = g[2] * r; } else o[1] += Math.sin(t * Math.PI) * lift; return o; }
+function mix(a, b, t, v, o, lift = 0) { if (!onMap(v)) { for (let j = 0; j < 3; j++) o[j] = a[j] + (b[j] - a[j]) * t; o[1] += Math.sin(t * Math.PI) * lift; return o; }
+  const c = EA[v].y, A = [a[0], a[1] - c, a[2]], B = [b[0], b[1] - c, b[2]], ra = Math.hypot(...A), rb = Math.hypot(...B), w = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), r = ra + (rb - ra) * t + (Math.min(lift, w * .1) + w * (v === 'globe' ? .09 : .03)) * Math.sin(t * Math.PI), g = great(A.map(x => x / ra), B.map(x => x / rb), t); o[0] = g[0] * r; o[1] = g[1] * r + c; o[2] = g[2] * r; return o; }
 
 /* ---------- ribbons: camera-facing threads that never get thinner than a pixel or so ---------- */
 const VS = `
@@ -120,8 +126,8 @@ function weave() {
     pos: (t, v, o) => at(p, p.b + (p.e - p.b) * t, v, o), show: v => !onMap(v) || placed(p)})));
   const L = [], a = [0, 0, 0], b = [0, 0, 0];
   for (const c of D.P) for (const p of c.parents) { const h = clamp(c.b - p.b, 1, 10), y0 = c.b - h;
-    L.push({who: [c, p], kin: 1, n: D.P.length > 4000 ? 9 : 18, col: c.branch >= 4 ? p.branch : c.branch, w: .55, year: t => y0 + h * t, solid: () => Object.keys(c.link).some(k => k.split(',').includes(p.id)) ? .26 : .62,
-      pos: (t, v, o) => { at(p, y0 + h * t, v, a); at(c, c.b, v, b); const s = ss(t); if (v === 'globe') return mix(a, b, s, v, o); o[0] = a[0] + (b[0] - a[0]) * s; o[1] = a[1]; o[2] = a[2] + (b[2] - a[2]) * s; return o; }, show: v => !onMap(v) || (placed(c) && placed(p))}); }
+    L.push({who: [c, p], kin: 1, n: D.P.length > 4000 ? 9 : 28, col: c.branch >= 4 ? p.branch : c.branch, w: .55, year: t => y0 + h * t, solid: () => Object.keys(c.link).some(k => k.split(',').includes(p.id)) ? .26 : .62,
+      pos: (t, v, o) => { at(p, y0 + h * t, v, a); at(c, c.b, v, b); const s = ss(t); if (onMap(v)) return mix(a, b, s, v, o); o[0] = a[0] + (b[0] - a[0]) * s; o[1] = a[1]; o[2] = a[2] + (b[2] - a[2]) * s; return o; }, show: v => !onMap(v) || (placed(c) && placed(p))}); }
   const done = new Set(); for (const f of D.F) if (f.sp.length === 2) { const [p, q] = f.sp, k = [p.i, q.i].sort().join(); if (done.has(k)) continue; done.add(k);
     const m = f.events.find(e => e.tag === 'MARR' && e.date) || [...p.events, ...q.events].find(e => e.tag === 'MARR' && e.date), y = m ? m.date.y : f.ch.length ? Math.min(...f.ch.map(c => c.b)) - 1 : Math.max(p.b, q.b) + 24;
     L.push({who: [p, q], n: 14, col: 6, w: .34, year: () => y, solid: () => m ? .6 : .22, pos: (t, v, o) => { at(p, y, v, a); at(q, y, v, b); return mix(a, b, t, v, o, Math.min(4, Math.hypot(a[0] - b[0], a[2] - b[2]) * .12)); }, show: v => !onMap(v) || (placed(p) && placed(q))}); }
@@ -130,33 +136,50 @@ function weave() {
 
 /* ---------- map and year guides ---------- */
 function setLand() {
-  const sp = geo.spots, w = sp.length ? sp : [{la: 60.5, lo: 25, who: new Set([0])}], med = k => { const a = w.flatMap(s => Array(s.who.size).fill(s[k])).sort((x, y) => x - y); return a[a.length >> 1]; };
-  // centre between the two busiest areas, so that the first view holds the family
-  let la0 = med('la'), lo0 = med('lo'); const far = w.find(s => Math.abs(s.la - la0) + Math.abs(s.lo - lo0) > 2 && Math.abs(s.lo - lo0) < 14); if (far) { la0 = (la0 + far.la) / 2; lo0 = (lo0 + far.lo) / 2; }
-  const r = Math.PI / 180, s0 = Math.sin(la0 * r), c0 = Math.cos(la0 * r);
-  proj = (la, lo) => { const s = Math.sin(la * r), c = Math.cos(la * r), dl = (lo - lo0) * r, k = clamp(s0 * s + c0 * c * Math.cos(dl), -1, 1), d = Math.acos(k) * 6371;
-    if (d < .01) return [0, 0]; const q = 500 * Math.asinh(d / 500) * .42, x = c * Math.sin(dl), y = c0 * s - s0 * c * Math.cos(dl), h = Math.hypot(x, y) || 1; return [x / h * q, -y / h * q]; };
+  const c = Pl.middle(geo.spots), up = dir(c.la, c.lo), l = c.lo * rad; ax = [Math.cos(l), 0, -Math.sin(l)]; ay = up; const n = [up[1] * ax[2] - up[2] * ax[1], up[2] * ax[0] - up[0] * ax[2], up[0] * ax[1] - up[1] * ax[0]]; az = n.map(x => -x); midLa = c.la; midLo = c.lo;
+  // large enough that four people in five stand within the first view
+  const km = geo.spots.flatMap(s => Array(s.who.size).fill(F.km(s, c))).sort((a, b) => a - b), R = clamp(6371 * 72 / Math.max(50, km[Math.floor(km.length * .8)] || 100), 150, 7000), E = EA.land; Object.assign(E, {R, y: -R, s: 1 / R, k: hs * clamp(R / 500, .45, 1)});
+  let top = 0; for (let i = 0; i < 400; i++) { const d = Math.sqrt(i / 400) * 130 / R / rad, a = i * 2.39996; top = Math.max(top, Relief.height(clamp(c.la + Math.cos(a) * d, -89, 89), c.lo + Math.sin(a) * d / Math.max(.2, Math.cos(c.la * rad)))); }
+  E.x = Math.round(clamp(13 / (Math.max(top, 100) / 6371000 * R), 5, 25));
   const cnt = new Map(); for (const p of D.P.slice().sort((a, b) => a.b - b.b)) { const h = p.stays[0]?.h; if (!h) { p.ox = p.oz = 0; continue; } const k = h.la + ',' + h.lo, i = cnt.get(k) || 0; cnt.set(k, i + 1); const R = Math.sqrt(i) * .95, a = i * 2.39996; p.ox = Math.cos(a) * R; p.oz = Math.sin(a) * R; }
-  midLa = la0; midLo = lo0; floor = Math.floor((D.P.filter(placed).reduce((m, p) => Math.min(m, p.b), Y1) - 5) / 10) * 10;
+  floor = Math.floor((D.P.filter(placed).reduce((m, p) => Math.min(m, p.b), Y1) - 5) / 10) * 10;
 }
 function lineSet(pts, color, op) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({color, transparent: true, opacity: 0, depthWrite: false, depthTest: false})); m.userData.op = op; m.renderOrder = -1; m.frustumCulled = false; return m; }
 const lineOf = (() => { let L = null; return () => { if (L) return L; const use = new Uint8Array(WORLD.a.length), walk = a => { for (const x of a) Array.isArray(x) ? walk(x) : use[x < 0 ? ~x : x]++; }; for (const [, r] of WORLD.c) walk(r);
   return L = WORLD.a.map((a, i) => { const p = []; let x = 0, y = 0; for (let k = 0; k < a.length; k += 2) { x += a[k]; y += a[k + 1]; p.push([x / 100, y / 100]); } return {p, border: use[i] > 1}; }); }; })();
 const ringOf = r => { const L = lineOf(), o = []; for (const i of r) { const p = i < 0 ? L[~i].p.slice().reverse() : L[i].p; for (let k = o.length ? 1 : 0; k < p.length; k++) o.push(p[k]); } return o; };
 /* land drawn on a canvas; countries of this family a little lighter */
-function paint(w, h, at2, skip, round) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
-  for (const [cc, rings] of WORLD.c) { g.beginPath(); for (const r of rings) { const pts = ringOf(r).map(p => at2(p[1], p[0])); if (round) { for (let i = 1; i < pts.length; i++) pts[i][0] -= Math.round((pts[i][0] - pts[i - 1][0]) / w) * w; const e = pts[pts.length - 1], s0 = pts[0]; if (Math.abs(e[0] - s0[0]) > w / 2) pts.push([e[0], h], [s0[0], h]); for (const o of [-w, 0, w]) { pts.forEach((p, i) => i ? g.lineTo(p[0] + o, p[1]) : g.moveTo(p[0] + o, p[1])); g.closePath(); } continue; } if (skip && pts.some((p, i) => i && Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > skip)) continue; pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); } g.fillStyle = geo.people[cc] ? '#3f5681' : '#26344f'; g.fill('evenodd'); }
-  const x = new THREE.CanvasTexture(c); x.anisotropy = 8; return x; }
+const inside = (r, la, lo) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > la !== r[j][1] > la && lo < (r[j][0] - r[i][0]) * (la - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+function paint(w, h, at2, round, lines) { const anti = [-midLa, midLo > 0 ? midLo - 180 : midLo + 180]; const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  for (const [cc, rings] of WORLD.c) { g.beginPath(); for (const r of rings) { const pts = ringOf(r).map(p => at2(p[1], p[0])); if (round) { for (let i = 1; i < pts.length; i++) pts[i][0] -= Math.round((pts[i][0] - pts[i - 1][0]) / w) * w; const e = pts[pts.length - 1], s0 = pts[0]; if (Math.abs(e[0] - s0[0]) > w / 2) pts.push([e[0], h], [s0[0], h]); for (const o of [-w, 0, w]) { pts.forEach((p, i) => i ? g.lineTo(p[0] + o, p[1]) : g.moveTo(p[0] + o, p[1])); g.closePath(); } continue; } if (!round && inside(ringOf(r), ...anti)) g.rect(0, 0, w, h);   // this land holds the far end of the Earth, so its outline is inside out
+    pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); } g.fillStyle = geo.people[cc] ? '#3f5681' : '#26344f'; g.fill('evenodd'); }
+  g.lineWidth = lines; g.strokeStyle = 'rgba(157,180,216,.42)'; g.beginPath(); for (const {p, border} of lineOf()) if (border) { let q = null; for (const [lo, la] of p) { const n = at2(la, lo); q && Math.hypot(n[0] - q[0], n[1] - q[1]) < w / 4 ? g.lineTo(n[0], n[1]) : g.moveTo(n[0], n[1]); q = n; } } g.stroke();
+  const x = new THREE.CanvasTexture(c); x.anisotropy = 16; return x; }
 const every = () => { const s = Y1 - Y0; return s > 1600 ? 500 : s > 800 ? 200 : s > 280 ? 100 : s > 130 ? 50 : 25; };
+/* ground with real mountains. The close Earth is a net of rings around the family, tight in the middle and wide on the far side */
+function earth(v) {
+  const e = EA[v], near = v === 'land', M = near ? 300 : 260, N = near ? 420 : 520, W = N + 1, pos = new Float32Array((M + 1) * W * 3), uv = new Float32Array((M + 1) * W * 2), sh = new Float32Array((M + 1) * W), hi = new Float32Array((M + 1) * W), nor = new Float32Array((M + 1) * W * 3), idx = [], o = [0, 0, 0];
+  let k = 1e-3; if (near) while (k < 12 && Math.PI * k / Math.sinh(k) / M * e.R > 1.1) k += .05; const ang = u => Math.PI * Math.sinh(k * u) / Math.sinh(k), inv = a => Math.asinh(a / Math.PI * Math.sinh(k)) / k;
+  for (let i = 0, n = 0; i <= M; i++) for (let j = 0; j <= N; j++, n++) { let x, y, z, la, lo, step;
+    if (near) { const u = i / M, a = ang(u), f = j / N * 2 * Math.PI, X = Math.sin(a) * Math.cos(f), Y = Math.cos(a), Z = Math.sin(a) * Math.sin(f); x = X * ax[0] + Y * ay[0] + Z * az[0]; y = X * ax[1] + Y * ay[1] + Z * az[1]; z = X * ax[2] + Y * ay[2] + Z * az[2]; la = Math.asin(clamp(y, -1, 1)) / rad; lo = Math.atan2(x, z) / rad; uv[n * 2] = .5 + u * .5 * Math.cos(f); uv[n * 2 + 1] = .5 - u * .5 * Math.sin(f); step = clamp((ang(Math.min(1, u + 1 / M)) - a) / rad * .7, .05, 1); }
+    else { la = 90 - i / M * 180; lo = j / N * 360 - 180; [x, y, z] = dir(la, lo); uv[n * 2] = j / N; uv[n * 2 + 1] = 1 - i / M; step = .4; }
+    const m = Relief.height(la, lo, !near), c = Math.max(.15, Math.cos(la * rad)), q = step / c, slope = (Relief.height(la - step, lo + q, !near) - Relief.height(la + step, lo - q, !near)) / (step * 2.83 * 111000) * e.x;   // lit from the north-west, as on paper maps
+    put3(x, y, z, e.R + hill(m, v), v, o); pos.set(o, n * 3); put3(x, y, z, 1, v, o); nor[n * 3] = o[0]; nor[n * 3 + 1] = o[1] - (near ? e.y : 0); nor[n * 3 + 2] = o[2]; sh[n] = clamp(1 + slope * 1.5, .5, 1.75); hi[n] = m;
+    if (i < M && j < N) { const a = n, b = n + 1, c2 = n + W, d = c2 + 1; idx.push(a, c2, b, b, c2, d); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aSh', new THREE.BufferAttribute(sh, 1)); g.setAttribute('aHi', new THREE.BufferAttribute(hi, 1)); g.setIndex(idx);
+  const polar = (la, lo) => { const d = dir(la, lo), X = d[0] * ax[0] + d[1] * ax[1] + d[2] * ax[2], Y = d[0] * ay[0] + d[1] * ay[1] + d[2] * ay[2], Z = d[0] * az[0] + d[1] * az[1] + d[2] * az[2], h = Math.hypot(X, Z) || 1e-9, u = inv(Math.acos(clamp(Y, -1, 1))); return [2048 + X / h * u * 2048, 2048 + Z / h * u * 2048]; };
+  const map = near ? paint(4096, 4096, polar, false, 2.2) : paint(4096, 2048, (la, lo) => [(lo + 180) / 360 * 4096, (90 - la) / 180 * 2048], true, 1.3);
+  const mat = new THREE.ShaderMaterial({uniforms: {map: {value: map}, opacity: {value: 0}, rim: {value: near ? .5 : 1}}, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
+    vertexShader: 'attribute float aSh,aHi;varying float vS,vH;varying vec2 vU;varying vec3 vN,vP;void main(){vU=uv;vS=aSh;vH=aHi;vN=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);vP=p.xyz;gl_Position=projectionMatrix*p;}',
+    fragmentShader: 'uniform sampler2D map;uniform float opacity,rim;varying float vS,vH;varying vec2 vU;varying vec3 vN,vP;void main(){vec4 t=texture2D(map,vU);vec3 l=t.rgb/max(t.a,.01);l=mix(l,vec3(.50,.55,.66),.8*smoothstep(150.,5200.,vH))*vS;vec3 c=mix(vec3(.040,.060,.105),l,t.a);float f=abs(dot(normalize(vN),normalize(-vP)));c=c*(.6+.45*f)+rim*vec3(.16,.24,.42)*pow(1.-f,3.);gl_FragColor=vec4(c,opacity);}'});
+  Object.defineProperty(mat, 'opacity', {get() { return this.uniforms.opacity.value; }, set(x) { if (this.uniforms?.opacity) { this.uniforms.opacity.value = x; this.depthWrite = x > .5; } }});
+  const mesh = new THREE.Mesh(g, mat), L = []; mesh.userData.op = 1; mesh.renderOrder = -3; mesh.frustumCulled = false;
+  for (const {p, border} of lineOf()) if (!border) { let q = null; for (const [lo, la] of p) { const d = spot({la, lo, m: Relief.height(la, lo, !near)}, v, near ? .12 : .1); if (q) L.push(...q, ...d); q = d; } }
+  const coast = lineSet(L, 0x9db4d8, .5); coast.material.depthTest = true; coast.material.fog = near; coast.frustumCulled = false; const G = new THREE.Group(); G.add(mesh, coast); return G;
+}
 function buildGuides() {
-  for (const k in guides) drop(guides[k]); guides = {};
-  const flat = [[], []], ball = [[], []]; for (const {p, border} of lineOf()) { let q = null, h = null; for (const [lo, la] of p) { const f = proj(la, lo), d = dir(la, lo).map(x => x * GR * 1.0015); if (q && Math.hypot(f[0] - q[0], f[1] - q[1]) < 90) flat[+border].push(q[0], 0, q[1], f[0], 0, f[1]); if (h) ball[+border].push(...h, ...d); q = f; h = d; } }
-  const S = 820, plane = new THREE.Mesh(new THREE.PlaneGeometry(S * 2, S * 2), new THREE.MeshBasicMaterial({map: paint(2048, 2048, (la, lo) => { const p = proj(la, lo); return [(p[0] / S + 1) * 1024, (p[1] / S + 1) * 1024]; }, 260), transparent: true, opacity: 0, depthWrite: false, depthTest: false})); plane.rotation.x = -Math.PI / 2; plane.userData.op = .55; plane.renderOrder = -2;
-  guides.land = new THREE.Group(); guides.land.add(plane, lineSet(flat[0], 0x9db4d8, .5), lineSet(flat[1], 0x9db4d8, .2));
-  const sea = new THREE.Mesh(new THREE.SphereGeometry(GR, 96, 64), new THREE.ShaderMaterial({uniforms: {map: {value: paint(4096, 2048, (la, lo) => [(lo + 180) / 360 * 4096, (90 - la) / 180 * 2048], 0, true)}, opacity: {value: 0}}, transparent: true,
-    vertexShader: 'varying vec2 vU;varying vec3 vN,vP;void main(){vU=uv;vN=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);vP=p.xyz;gl_Position=projectionMatrix*p;}',
-    fragmentShader: 'uniform sampler2D map;uniform float opacity;varying vec2 vU;varying vec3 vN,vP;void main(){vec4 t=texture2D(map,vU);vec3 c=mix(vec3(.052,.075,.125),t.rgb,t.a);float f=max(dot(normalize(vN),normalize(-vP)),0.);c=c*(.55+.55*f)+vec3(.16,.24,.42)*pow(1.-f,3.);gl_FragColor=vec4(c,opacity);}'})); sea.rotation.y = -Math.PI / 2; sea.userData.op = 1; sea.renderOrder = -3; Object.defineProperty(sea.material, 'opacity', {get() { return this.uniforms.opacity.value; }, set(v) { if (this.uniforms?.opacity) { this.uniforms.opacity.value = v; this.depthWrite = v > .5; } }});
-  guides.globe = new THREE.Group(); const G = [lineSet(ball[0], 0x9db4d8, .5), lineSet(ball[1], 0x9db4d8, .22)]; for (const l of G) { l.material.depthTest = true; l.material.fog = false; } guides.globe.add(sea, ...G);
+  for (const k in guides) if (!ground || !onMap(k)) drop(guides[k]); guides = {};
+  ground ||= {land: earth('land'), globe: earth('globe')}; Object.assign(guides, ground);   // the Earth is made once for each file
   const ring = [], loom = [], W = lay.n / 2 * Math.max(.7, Math.min(1.6, 400 / lay.n)) + 8, st = every();
   for (let y = Math.ceil(Y0 / st) * st; y <= Y1; y += st) { const R = lay.maxR + 8; for (let i = 0; i < 128; i++) for (const j of [i, i + 1]) ring.push(Math.cos(j / 64 * Math.PI) * R, hy(y), Math.sin(j / 64 * Math.PI) * R); loom.push(-W, hy(y), 0, W, hy(y), 0); }
   guides.roots = lineSet(ring, 0x9db4d8, .17); guides.loom = lineSet(loom, 0x9db4d8, .2); guides.roots.userData.R = lay.maxR + 8; guides.loom.userData.R = W;
@@ -166,7 +189,7 @@ function fadeGuides(dt) {
   let mv = false;
   for (const k in guides) { const on = k === view; let any = 0;
     guides[k].traverse(o => { if (!o.material) return; const g = o.userData.op * (on ? 1 : 0), d = g - o.material.opacity; o.material.opacity += Math.abs(d) < .002 ? d : d * (1 - Math.exp(-dt * 2.5)); if (Math.abs(d) > .002) mv = true; any = Math.max(any, o.material.opacity); }); guides[k].visible = any > .003; }
-  if (guides.land) guides.land.position.y = hy(floor); return mv;
+  return mv;
 }
 
 /* ---------- views ---------- */
@@ -175,10 +198,10 @@ function home(v = view) {
   if (v === 'roots') Object.assign(T, {x: 0, y: mid * .86, z: 0, d: Math.max(lay.maxR * 2.9, (Y1 - Y0) * hs * 1.95) * (1.6 / Math.max(asp, .7)), e: .3});
   if (v === 'loom') { Object.assign(T, {x: 0, y: mid * .9, z: 0, d: Math.max(guides.loom.userData.R * 2.45 * 1.6 / asp, (Y1 - Y0) * hs * 1.7), e: .04}); turnTo(0); }
   if (v === 'globe') { const m = geo.spots.slice(0, 60), d = [0, 0, 0]; for (const s of m) { const q = dir(s.la, s.lo); for (let j = 0; j < 3; j++) d[j] += q[j] * Math.sqrt(s.who.size); } const n = Math.hypot(...d); const tight = clamp((n / (m.reduce((a, s) => a + Math.sqrt(s.who.size), 0) || 1) - .9) * 10, 0, 1); Object.assign(T, {x: 0, y: 0, z: 0, d: (455 - 95 * tight) * (1.6 / Math.max(asp, .7)), e: n ? clamp(Math.asin(d[1] / n) * .7, -1, 1) : .4}); turnTo(n ? Math.atan2(d[0], d[2]) : 0); }
-  if (v === 'land') { Object.assign(T, {x: 0, y: hy(floor + (Y1 - floor) * .4), z: 0, d: 365 * (1.6 / Math.max(asp, .7)), e: .36}); turnTo(.25); }
+  if (v === 'land') { Object.assign(T, {x: 0, y: (Y1 - floor) * EA.land.k * .36 - clamp(500 - EA.land.R, 0, 350) * .6, z: 0, d: (365 + 40000 / EA.land.R) * (1.6 / Math.max(asp, .7)), e: .42}); turnTo(.25); }
 }
 function hint() {
-  let s = t('h_' + (onMap(view) ? 'land' : view)); if (onMap(view)) { const off = D.P.filter(p => !placed(p)).length, wide = D.P.filter(p => placed(p) && p.stays.every(x => x.h.how === 'region' || x.h.how === 'country')).length; if (off) s += ' ' + t('h_none', {n: nf(off)}); if (wide) s += ' ' + t('h_wide', {n: nf(wide)}); }
+  let s = t('h_' + (onMap(view) ? 'land' : view)); if (onMap(view)) { const off = D.P.filter(p => !placed(p)).length, wide = D.P.filter(p => placed(p) && p.stays.every(x => x.h.how === 'region' || x.h.how === 'country')).length; if (off) s += ' ' + t('h_none', {n: nf(off)}); if (wide) s += ' ' + t('h_wide', {n: nf(wide)}); s += ' ' + t('h_tall', {n: EA[view].x}); }
   $('#hint').textContent = s; }
 function setView(v) {
   view = v; for (const b of $('#views').children) b.setAttribute('aria-pressed', b.dataset.v === v);
@@ -238,7 +261,7 @@ function showEvent(i) { const e = hist.events[i]; setYear(Math.min(e.b, Y1)); co
 function showShare() { card(`<h2>${t('share')}</h2><p>${t('share_t')}</p><div class="row"><button data-s="1">${t('share_no')}</button><button data-s="0">${t('share_all')}</button></div><p class="unk">${t('share_note')}</p>`); }
 const give = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); };
 const fileName = x => ($('#title').textContent.replace(/[^\p{L}\p{N} ]/gu, '').trim() || 'family') + x;
-async function savePage(hide) { const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(f); return r.text(); }; const used = {}; for (const [k, v] of geo.res) used[k] = v; give(new Blob([await Share.page(get, rawText, used, hide, me.id, Wd.lang)], {type: 'text/html'}), fileName('.html')); }
+async function savePage(hide) { const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(f); return r.text(); }; const used = {}; for (const [k, v] of geo.res) used[k] = v; give(new Blob([await Share.page(get, rawText, used, hide, me.id, Wd.lang, Relief.squares(midLa, midLo))], {type: 'text/html'}), fileName('.html')); }
 function savePicture() { const g = $('#gl'), c = document.createElement('canvas'); c.width = g.width; c.height = g.height; const x = c.getContext('2d'), k = g.width / innerWidth, b = x.createRadialGradient(c.width / 2, c.height * .2, 0, c.width / 2, c.height * .2, c.width * .8); b.addColorStop(0, '#1c2740'); b.addColorStop(.5, '#111828'); b.addColorStop(1, '#0a0e18'); x.fillStyle = b; x.fillRect(0, 0, c.width, c.height);
   renderer.render(scene, cam); x.drawImage(g, 0, 0); x.drawImage($('#over'), 0, 0); x.fillStyle = '#efe9dc'; x.font = `${34 * k}px Georgia,serif`; x.fillText($('#title').textContent, 26 * k, 50 * k); c.toBlob(b => give(b, fileName('.png'))); }
 
@@ -265,7 +288,7 @@ function drawEvents() {
 const ov = $('#over').getContext('2d'), v3 = new THREE.Vector3(), lab = new Map();
 const scr = (x, y, z) => { v3.set(x, y, z).project(cam); return v3.z > 1 ? null : [(v3.x + 1) / 2 * innerWidth, (1 - v3.y) / 2 * innerHeight, v3.z]; };
 /* is a point hidden by the Earth? */
-const behind = o => { const c = cam.position, dx = o[0] - c.x, dy = o[1] - c.y, dz = o[2] - c.z, A = dx * dx + dy * dy + dz * dz, b = (c.x * dx + c.y * dy + c.z * dz) / A, q = (c.x * c.x + c.y * c.y + c.z * c.z - (GR - .5) ** 2) / A, s = b * b - q; return s > 0 && -b - Math.sqrt(s) > 0 && -b - Math.sqrt(s) < .998; };
+const behind = o => { const e = EA[view], c = cam.position, cy = c.y - e.y, dx = o[0] - c.x, dy = o[1] - c.y, dz = o[2] - c.z, A = dx * dx + dy * dy + dz * dz, b = (c.x * dx + cy * dy + c.z * dz) / A, q = (c.x * c.x + cy * cy + c.z * c.z - (e.R * .996) ** 2) / A, s = b * b - q; return s > 0 && -b - Math.sqrt(s) > 0 && -b - Math.sqrt(s) < .998; };
 const sure = h => h && h.how !== 'region' && h.how !== 'country';
 function labels(dt) {
   const boxes = [], want = []; let mv = false; const o = [0, 0, 0]; ov.clearRect(0, 0, innerWidth, innerHeight); ov.lineJoin = 'round'; ov.strokeStyle = 'rgba(12,17,28,.9)'; ov.lineWidth = 3.5;
@@ -275,10 +298,10 @@ function labels(dt) {
   if (morph >= 1) {
     if (view === 'roots') { const R = guides.roots.userData.R; const st = every(); for (let y = Math.ceil(Y0 / st) * st; y <= Y1; y += st) { const a = C.a - 1.45, q = scr(Math.sin(a) * R, hy(y), Math.cos(a) * R); if (q) put('y' + y, '' + yr(y), q[0], q[1], '15px Georgia,serif', '#aab8d2', 2); } }
     if (view === 'loom') { const st = every(); for (let y = Math.ceil(Y0 / st) * st; y <= Y1; y += st) { const q = scr(-guides.loom.userData.R, hy(y), 0); if (q) put('y' + y, '' + yr(y), Math.max(34, q[0] - 24), q[1], '15px Georgia,serif', '#aab8d2', 2); } }
-    if (view === 'land') { const y = floor; for (const s of geo.spots) { const p = proj(s.la, s.lo), q = scr(p[0], hy(y), p[1]); if (q) put('s' + s.name + s.la, s.name, q[0], q[1] + 16 + Math.min(14, Math.sqrt(s.who.size) * 1.5), '15px Georgia,serif', '#c3d2ee', 3 + s.who.size / 100); } }
-    if (view === 'globe') for (const s of geo.spots.slice(0, 400)) { const d = dir(s.la, s.lo).map(x => x * GR); if (behind(d)) continue; const q = scr(...d); if (q) put('s' + s.name + s.la, s.name, q[0], q[1] + 14, '14px Georgia,serif', '#c3d2ee', 3 + s.who.size / 100); }
+    if (view === 'land') { for (const s of geo.spots) { const p = spot(s, 'land'); if (behind(p)) continue; const q = scr(...p); if (q) put('s' + s.name + s.la, s.name, q[0], q[1] + 16 + Math.min(14, Math.sqrt(s.who.size) * 1.5), '15px Georgia,serif', '#c3d2ee', 3 + s.who.size / 100); } }
+    if (view === 'globe') for (const s of geo.spots.slice(0, 400)) { const d = spot(s, 'globe'); if (behind(d)) continue; const q = scr(...d); if (q) put('s' + s.name + s.la, s.name, q[0], q[1] + 14, '14px Georgia,serif', '#c3d2ee', 3 + s.who.size / 100); }
     for (const p of D.P) { const main = p === (tour ? tour.line[tour.i] : sel), h = hot.has(p); if (hot.size && !h) continue; if (onMap(view) && !placed(p)) continue; if (p.b > year) continue;
-      const y = main && year >= Y1 ? (p.b + p.e) / 2 : Math.min(p.e, year); at(p, y, view, o); const d = Math.hypot(o[0] - cam.position.x, o[1] - cam.position.y, o[2] - cam.position.z); if (view === 'globe' && behind(o)) continue; const kin = p.depth >= 0 && p.depth <= 4 && rel.anc.has(p); if (!h && p !== hover && p !== me && (!kin || view === 'globe') && d > (view === 'globe' ? 110 : 190)) continue; const q = scr(...o); if (!q) continue;
+      const y = main && year >= Y1 ? (p.b + p.e) / 2 : Math.min(p.e, year); at(p, y, view, o); const d = Math.hypot(o[0] - cam.position.x, o[1] - cam.position.y, o[2] - cam.position.z); if (onMap(view) && behind(o)) continue; const kin = p.depth >= 0 && p.depth <= 4 && rel.anc.has(p); if (!h && p !== hover && p !== me && (!kin || view === 'globe') && d > (view === 'globe' ? 110 : 190)) continue; const q = scr(...o); if (!q) continue;
       put(p.i, nm(p) + (h || d < 120 ? '  ' + span(p) : ''), q[0], q[1] - 9, (main ? '600 16px' : h || p === me ? '14px' : '12.5px') + ' "Segoe UI",system-ui,sans-serif', main ? '#fff6dd' : css(p.branch), main ? 99 : p === me ? 50 : h ? 40 : kin && d > 190 && view !== 'globe' ? 2 - p.depth / 10 : 1 - d / 1000); }
   }
   const keep = new Set(); want.sort((a, b) => (b.pr + (lab.get(b.k)?.on ? .15 : 0)) - (a.pr + (lab.get(a.k)?.on ? .15 : 0)));   // a label already shown keeps its place
@@ -292,17 +315,18 @@ function labels(dt) {
 let drag = null; const pts = new Map(), gl = $('#gl');
 function pick(mx, my) { if (morph < 1) return null; let best = null, bd = 12; const o = [0, 0, 0];
   for (const p of D.P) { if (p.b > year || (onMap(view) && !placed(p)) ) continue; let a = null; const N = onMap(view) ? 10 : view === 'roots' ? 5 : 1, e = Math.min(p.e, year);
-    for (let i = 0; i <= N; i++) { at(p, p.b + (e - p.b) * i / N, view, o); const b = view === 'globe' && behind(o) ? null : scr(...o); if (a && b) { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((mx - a[0]) * dx + (my - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(a[0] + dx * t - mx, a[1] + dy * t - my) + (hot.size && !hot.has(p) ? 4 : 0) + b[2] * 2 - 2; if (d < bd) { bd = d; best = p; } } a = b; } }
+    for (let i = 0; i <= N; i++) { at(p, p.b + (e - p.b) * i / N, view, o); const b = onMap(view) && behind(o) ? null : scr(...o); if (a && b) { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((mx - a[0]) * dx + (my - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(a[0] + dx * t - mx, a[1] + dy * t - my) + (hot.size && !hot.has(p) ? 4 : 0) + b[2] * 2 - 2; if (d < bd) { bd = d; best = p; } } a = b; } }
   return best; }
 gl.addEventListener('pointerdown', e => { if (!D) return; gl.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); drag = {x: e.clientX, y: e.clientY, m: 0, pan: e.button === 2 || e.shiftKey}; gl.classList.add('drag'); });
 gl.addEventListener('pointermove', e => { if (!D) return;
   if (drag && pts.has(e.pointerId)) { const q = pts.get(e.pointerId), dx = e.clientX - q[0], dy = e.clientY - q[1];
     if (pts.size === 2) { const o = [...pts].find(x => x[0] !== e.pointerId)[1]; T.d = clamp(T.d * Math.hypot(q[0] - o[0], q[1] - o[1]) / Math.max(20, Math.hypot(e.clientX - o[0], e.clientY - o[1])), view === 'globe' && !sel ? 108 : 12, 1800); shift(dx / 2, dy / 2); }
-    else if (drag.pan || view === 'loom') shift(dx, dy); else { T.a -= dx * .0045 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1); T.e = clamp(T.e + dy * .004 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1), view === 'globe' ? -1.5 : -.5, 1.5); }
+    else if (drag.pan || view === 'loom') shift(dx, dy); else { T.a -= dx * .0045 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1); T.e = clamp(T.e + dy * .004 * (view === 'globe' && !sel ? clamp((C.d - 99) / 300, .015, 1) : 1), view === 'globe' ? -1.5 : view === 'land' ? .03 : -.5, 1.5); }
     pts.set(e.pointerId, [e.clientX, e.clientY]); drag.m += Math.abs(dx) + Math.abs(dy); dirty = true; $('#tip').style.display = 'none'; return; }
   const p = pick(e.clientX, e.clientY), tip = $('#tip'); if (p !== hover) { hover = p; dirty = true; gl.classList.toggle('on', !!p); if (p) tip.innerHTML = `${esc(nm(p))}<small>${span(p)}</small><small>${esc(rel_(p))}</small>`; tip.style.display = p ? 'block' : 'none'; }
   if (p) { tip.style.left = Math.min(innerWidth - 270, e.clientX + 14) + 'px'; tip.style.top = Math.min(innerHeight - 80, e.clientY + 14) + 'px'; } });
-function shift(dx, dy) { const k = C.d * 2 * Math.tan(cam.fov * Math.PI / 360) / innerHeight; T.x -= Math.cos(C.a) * dx * k; T.z += Math.sin(C.a) * dx * k; if (view === 'land' && C.e > .5) { T.x -= Math.sin(C.a) * dy * k; T.z -= Math.cos(C.a) * dy * k; } else T.y += dy * k; }
+function shift(dx, dy) { const k = C.d * 2 * Math.tan(cam.fov * Math.PI / 360) / innerHeight; const flat = view === 'land' && C.e > .5, w = new THREE.Vector3(-Math.cos(C.a) * dx * k, flat ? 0 : dy * k, Math.sin(C.a) * dx * k); if (flat) { w.x -= Math.sin(C.a) * dy * k; w.z -= Math.cos(C.a) * dy * k; } w.applyQuaternion(turn);
+  const y0 = view === 'land' ? EA.land.y : 0, r0 = Math.hypot(T.x, T.y - y0, T.z); T.x += w.x; T.y += w.y; T.z += w.z; if (view === 'land') { const q = (flat ? r0 : r0 + dy * k) / Math.hypot(T.x, T.y - y0, T.z); T.x *= q; T.z *= q; T.y = (T.y - y0) * q + y0; } }
 const up = e => { if (drag && drag.m < 6 && e.type === 'pointerup' && pts.size === 1) { const p = pick(e.clientX, e.clientY); if (p) select(p); else if (sel || tour) { tour = null; select(null); } } pts.delete(e.pointerId); if (!pts.size) { drag = null; gl.classList.remove('drag'); } };
 gl.addEventListener('pointerup', up); gl.addEventListener('pointercancel', up); gl.addEventListener('contextmenu', e => e.preventDefault());
 gl.addEventListener('pointerleave', () => { hover = null; $('#tip').style.display = 'none'; });
@@ -341,10 +365,10 @@ function titles() {
 let rawText = '';
 async function load(text) {
   const d = F.build(text); if (!d.P.length) throw Error(t('s_bad'));
-  await Pl.prepare(d.P); D = d; rawText = text; geo = Pl.resolve(D.P, window.MY_PLACES); hist = Pl.history(D.P, geo.people);
+  await Pl.prepare(d.P); const g = Pl.resolve(d.P, window.MY_PLACES), c = Pl.middle(g.spots); await Relief.prepare(c.la, c.lo); D = d; rawText = text; geo = g; ground = null; hist = Pl.history(D.P, geo.people);
   Y0 = Math.floor((D.P.reduce((m, p) => Math.min(m, p.b), 9999) - 5) / 10) * 10; Y1 = NOW; hs = clamp(185 / (Y1 - Y0), .1, .9); alive = Array(Y1 - Y0 + 1).fill(0);
   for (const p of D.P) for (let y = Math.max(Y0, Math.min(p.s1, 9999)); y <= Math.min(Y1, p.s2); y++) alive[y - Y0]++;
-  $('#yr').min = Y0; $('#yr').max = Y1; setLand(); gs = clamp(75 / (Y1 - floor), .04, .45); for (const e of ['#views', '#tools', '#legend', '#time']) $(e).hidden = false; $('#start').hidden = true; $('#b-share').hidden = !!window.MY_GED || location.protocol === 'file:'; $('#b-open').hidden = !!window.MY_GED;
+  $('#yr').min = Y0; $('#yr').max = Y1; setLand(); EA.globe.k = clamp(75 / (Y1 - floor), .04, .45); for (const e of ['#views', '#tools', '#legend', '#time']) $(e).hidden = false; $('#start').hidden = true; $('#b-share').hidden = !!window.MY_GED || location.protocol === 'file:'; $('#b-open').hidden = !!window.MY_GED;
   center(D.P.find(p => p.id === window.MY_ROOT) || D.P[0]); year = Y1; refresh(); setYear(Y1); Object.assign(C, T); C.d *= 1.25; dirty = true;
 }
 const tryLoad = async f => { const e = $('#err'); e.textContent = t('s_wait'); try { await new Promise(r => setTimeout(r, 30)); await f(); e.textContent = ''; } catch (x) { console.error(x); e.textContent = x.message; $('#start').hidden = false; } };
