@@ -6,13 +6,19 @@ const ENT = {amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',auml:'ä',ouml:'ö
 const clean = s => (s || '').replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]*>/g, '')
   .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(/x/i.test(e[1]) ? parseInt(e.slice(2), 16) : +e.slice(1)) || m : ENT[e] ?? m)
   .replace(/\{geni:\w+\}/g, '').replace(/'''?/g, '').replace(/@@/g, '@').replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
-const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const norm = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/g, 'l').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/[đð]/g, 'd').replace(/['’`´]/g, '').replace(/[-–.]/g, ' ').replace(/\s+/g, ' ').trim();
 
+/* ANSEL: the encoding of old GEDCOM files. Accents come before their letter. */
+const AN1 = {0xa1:'Ł',0xa2:'Ø',0xa3:'Đ',0xa4:'Þ',0xa5:'Æ',0xa6:'Œ',0xa7:'ʹ',0xa8:'·',0xa9:'♭',0xaa:'®',0xab:'±',0xac:'Ơ',0xad:'Ư',0xae:'ʼ',0xb0:'ʻ',0xb1:'ł',0xb2:'ø',0xb3:'đ',0xb4:'þ',0xb5:'æ',0xb6:'œ',0xb7:'ʺ',0xb8:'ı',0xb9:'£',0xba:'ð',0xbc:'ơ',0xbd:'ư',0xc0:'°',0xc1:'ℓ',0xc2:'℗',0xc3:'©',0xc4:'♯',0xc5:'¿',0xc6:'¡',0xcf:'ß'};
+const AN2 = {0xe0:'\u0309',0xe1:'\u0300',0xe2:'\u0301',0xe3:'\u0302',0xe4:'\u0303',0xe5:'\u0304',0xe6:'\u0306',0xe7:'\u0307',0xe8:'\u0308',0xe9:'\u030c',0xea:'\u030a',0xeb:'\u0361',0xed:'\u0315',0xee:'\u030b',0xef:'\u0310',0xf0:'\u0327',0xf1:'\u0328',0xf2:'\u0323',0xf3:'\u0324',0xf4:'\u0325',0xf5:'\u0333',0xf6:'\u0332',0xf7:'\u0326',0xf8:'\u031c',0xf9:'\u032e'};
+function ansel(b) { let o = '', m = ''; for (const c of b) { if (AN2[c]) { m += AN2[c]; continue; } if (c === 0xec || c === 0xfa || c === 0xfb) continue; o += (c < 128 ? String.fromCharCode(c) : AN1[c] || '') + m; m = ''; } return o.normalize('NFC'); }
 function decode(buf) {
-  const b = new Uint8Array(buf);
+  const b = new Uint8Array(buf), char = /\n\s*1\s+CHAR\s+(\S+)/.exec(String.fromCharCode(...b.slice(0, 4000)).replace(/\r/g, '\n'))?.[1].toUpperCase();
+  if (b[0] === 0x30 && b[1] === 0) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0 && b[1] === 0x30) return new TextDecoder('utf-16be').decode(b);
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
-  try { return new TextDecoder('utf-8', {fatal: true}).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+  try { return new TextDecoder('utf-8', {fatal: true}).decode(b); } catch { if (char === 'ANSEL') return ansel(b); if (char === 'MACINTOSH') return new TextDecoder('macintosh').decode(b); return new TextDecoder('windows-1252').decode(b); }
 }
 
 function parse(text) {
@@ -31,14 +37,28 @@ function parse(text) {
 }
 const kid = (n, t) => n.k.find(c => c.t === t), kids = (n, t) => n.k.filter(c => c.t === t);
 
-/* A GEDCOM date becomes {y, exact, text}. exact is false for ABT, BEF, AFT, ranges and so on. */
+/* A GEDCOM date becomes {y, y1, y2, exact, text, k}. exact is false for ABT, BEF, AFT, ranges and so on. Years can have
+   three digits or be BC. French Republican and Hebrew dates are turned into the ordinary year they fall in. */
+const FR = 'VEND BRUM FRIM NIVO PLUV VENT GERM FLOR PRAI MESS THER FRUC COMP'.split(' '), HB = 'TSH CSH KSL TVT SHV ADR ADS NSN IYR SVN TMZ AAV ELL'.split(' ');
+function year(s, cal) {
+  if (cal === 'F') { const m = /([A-Z]{4})\s+(\d{1,2})\b/i.exec(s) || /()\b(\d{1,2})\s*$/.exec(s); return m ? 1791 + +m[2] + (FR.indexOf(m[1].toUpperCase()) > 3 ? 1 : 0) : null; }
+  if (cal === 'H') { const m = /\b(\d{4})\b/.exec(s); if (!m) return null; const i = HB.findIndex(x => s.toUpperCase().includes(x)); return +m[1] - (i >= 0 && i < 4 ? 3761 : 3760); }
+  const m = /(?:^|\D)(\d{4})(?!\d)/.exec(s) || /(?:^|[^\d/])(\d{3})(?!\d)/.exec(s) || /(?:^|\D)(\d{1,2})\s*B\.?\s?C/i.exec(s); if (!m) return null;
+  return /B\.?\s?C/i.test(s) ? -m[1] : +m[1];
+}
 function date(s) {
-  if (!s) return null;
-  const ys = [...s.replace(/\(.*?\)/g, '').matchAll(/(?:^|[^\d])(\d{4})(?!\d)/g)].map(m => +m[1]).filter(y => y <= NOW + 1);
+  if (!s) return null; let cal = /FRENCH/i.test(s) ? 'F' : /HEBREW/i.test(s) ? 'H' : '';
+  s = s.replace(/@#D[^@]*@/g, '').replace(/\b(GREGORIAN|JULIAN|FRENCH_R|HEBREW)\b/gi, '').replace(/\s+/g, ' ').trim();
+  const bare = s.replace(/\(.*?\)/g, '').trim(), phrase = !bare, t = bare || s.replace(/[()]/g, ''), ys = t.split(/\b(?:AND|TO)\b|\s[-–]\s|(?<=\d{4})[-–](?=\d{4})/i).map(x => year(x, cal)).filter(y => y != null && y <= NOW + 1);
   if (!ys.length) return null;
   const y = ys.length > 1 ? Math.round((ys[0] + ys[1]) / 2) : ys[0];
-  const M = {JAN:'Jan',FEB:'Feb',MAR:'Mar',APR:'Apr',MAY:'May',JUN:'Jun',JUL:'Jul',AUG:'Aug',SEP:'Sep',OCT:'Oct',NOV:'Nov',DEC:'Dec',ABT:'about',BEF:'before',AFT:'after',CAL:'about',EST:'about',BET:'',AND:'–',FROM:'',TO:'–'};
-  return {y, y1: ys[0], y2: ys[1] ?? ys[0], exact: !/ABT|BEF|AFT|CAL|EST|BET|FROM/i.test(s), text: s.replace(/[A-Z]{2,4}/gi, w => M[w.toUpperCase()] ?? w).replace(/\s+/g, ' ').trim()};
+  const d = {y, y1: ys[0], y2: ys[1] ?? ys[0], exact: !phrase && ys.length === 1 && !/\b(ABT|ABOUT|BEF|BEFORE|AFT|AFTER|CAL|EST|BET|FROM|TO|CIRCA|CA)\b|[?~]/i.test(t), raw: t, cal};
+  d.text = dateText(d); return d;
+}
+const EN = {ABT:'about',ABOUT:'about',CIRCA:'about',CA:'about',CAL:'about',EST:'about',BEF:'before',BEFORE:'before',AFT:'after',AFTER:'after',BET:'',BETWEEN:'',AND:'–',FROM:'',TO:'–',INT:''}, MON = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+function dateText(d, W = EN, lang = 'en') {
+  const t = d.raw.replace(/\p{L}+/gu, w => { const u = w.toUpperCase(), i = MON.indexOf(u); if (i >= 0) return new Intl.DateTimeFormat(lang, {month: 'short', timeZone: 'UTC'}).format(new Date(Date.UTC(2000, i, 15))).replace(/\.$/, ''); return W[u] ?? EN[u] ?? w; }).replace(/\s+/g, ' ').trim();
+  return d.cal ? `${t} (${d.y})` : t;
 }
 const EV = {BIRT:'Born',CHR:'Christened',BAPM:'Baptised',DEAT:'Died',BURI:'Buried',MARR:'Married',DIV:'Divorced',RESI:'Lived',OCCU:'Work',EMIG:'Emigrated',IMMI:'Immigrated',CENS:'Census',GRAD:'Graduated',CONF:'Confirmed',NATU:'Naturalised',RETI:'Retired',EVEN:'Event',ENGA:'Engaged',WILL:'Will',PROB:'Probate'};
 function event(n) {
@@ -46,26 +66,29 @@ function event(n) {
   let label = EV[n.t]; if (n.t === 'EVEN') label = /^(marriage|avioliitto)$/i.test(type) ? 'Married' : type || 'Event';
   const place = [clean(kid(n, 'PLAC')?.v), ...(adr ? [clean(adr.v), ...['ADR1', 'ADR2', 'CITY', 'STAE', 'CTRY'].map(t => clean(kid(adr, t)?.v))] : [])].filter(x => x && !x.includes('@'))
     .filter((x, i, a) => !a.some((y, j) => j !== i && norm(y).includes(norm(x)) && (norm(y) !== norm(x) || j < i))).join(', ');
-  return {tag: label === 'Married' ? 'MARR' : n.t, label, date: date(kid(n, 'DATE')?.v), place, text: n.v === 'Y' ? '' : clean(n.v), note: kids(n, 'NOTE').map(x => clean(x.v)).filter(x => x && x[0] !== '@').join('\n')};
+  const map = kid(kid(n, 'PLAC') || {k: []}, 'MAP'), num = v => { const m = /([NSEW])?\s*(-?[\d.]+)\s*([NSEW])?/i.exec(v || ''); return m ? (/[SW]/i.test(m[1] || m[3] || '') ? -1 : 1) * +m[2] : NaN; };
+  const la = num(map && kid(map, 'LATI')?.v), lo = num(map && kid(map, 'LONG')?.v), coord = Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la || lo) ? [la, lo] : null;
+  return {coord, type, tag: label === 'Married' ? 'MARR' : n.t, label, date: date(kid(n, 'DATE')?.v), place, text: n.v === 'Y' ? '' : clean(n.v), note: kids(n, 'NOTE').map(x => clean(x.v)).filter(x => x && x[0] !== '@').join('\n')};
 }
 
 function build(text) {
-  const recs = parse(text), notes = {}, P = [], byId = {};
+  const recs = parse(text), notes = {}, P = [], byId = {}, recOf = {};
   for (const r of recs) if (r.t === 'NOTE' && r.id) notes[r.id] = clean(r.v);
   for (const r of recs) if (r.t === 'INDI') {
     const n = kid(r, 'NAME'), raw = clean(n?.v), m = /^(.*?)\/(.*?)\/(.*)$/.exec(raw);
     const given = clean((n && kid(n, 'GIVN')?.v) || (m ? m[1] : raw)), sur = clean((n && kid(n, 'SURN')?.v) || (m ? m[2] : ''));
     const p = {i: P.length, id: r.id, given, sur, name: [given, sur].filter(Boolean).join(' ') || 'Name not in the file', married: clean(n && kid(n, '_MARNM')?.v),
-      sex: kid(r, 'SEX')?.v[0] || '', events: r.k.filter(c => EV[c.t] && c.t !== 'MARR').map(event).concat(kids(r, 'MARR').map(event)), parents: [], spouses: [], children: [], fams: [],
+      sex: kid(r, 'SEX')?.v[0] || '', events: r.k.filter(c => EV[c.t] && c.t !== 'MARR').map(event).concat(kids(r, 'MARR').map(event)), parents: [], spouses: [], children: [], fams: [], link: {},
       alias: [...kids(r, '_ALIAS').map(x => clean(x.v)), ...(kids(r, '_ALIAS').length ? [] : [...kids(r, 'NAME').slice(1).map(x => clean(x.v.replace(/\//g, ''))), ...kids(r, 'NAME').map(x => clean(kid(x, 'NICK')?.v))])].filter((x, i, a) => x && a.indexOf(x) === i),
       from: clean(kid(r, '_FROM')?.v), diff: kids(r, '_DIFF').map(x => clean(x.v)), notes: kids(r, 'NOTE').map(x => notes[x.v.trim()] ?? clean(x.v)).filter(Boolean), deadTag: !!(kid(r, 'DEAT') || kid(r, 'BURI'))};
-    P.push(p); byId[r.id] = p;
+    P.push(p); byId[r.id] = p; recOf[r.id] = r;
   }
   const F = [];
   const add = (a, b) => { if (!a.includes(b)) a.push(b); };
   for (const r of recs) if (r.t === 'FAM') {
     const sp = [...kids(r, 'HUSB'), ...kids(r, 'WIFE')].map(c => byId[c.v.trim()]).filter(Boolean), ch = kids(r, 'CHIL').map(c => byId[c.v.trim()]).filter(Boolean);
     const f = {sp, ch, events: r.k.filter(c => EV[c.t]).map(event)}; F.push(f);
+    for (const c of kids(r, 'CHIL')) { const x = byId[c.v.trim()], how = [kid(c, '_FREL')?.v, kid(c, '_MREL')?.v, kid(c, 'PEDI')?.v, ...kids(recOf[c.v.trim()] || {k: []}, 'FAMC').filter(q => q.v.trim() === r.id).map(q => kid(q, 'PEDI')?.v)].find(v => v && !/^(birth|natural|biological)$/i.test(v.trim())); if (x && how) x.link[sp.map(q => q.id).join()] = /adopt/i.test(how) ? 'adopted' : /foster/i.test(how) ? 'foster' : /step/i.test(how) ? 'step' : 'other'; }
     for (const s of sp) { s.fams.push(f); for (const o of sp) if (o !== s) add(s.spouses, o); for (const c of ch) if (c !== s) { add(s.children, c); add(c.parents, s); } }
   }
   years(P); 
@@ -102,8 +125,8 @@ function years(P) {
   }
   const known = P.filter(p => p.b != null).map(p => p.b), mid = known.length ? Math.round(mean(known)) : 1900;
   for (const p of P) {
-    if (p.b == null) p.b = mid;
-    p.living = !p.deadTag && p.b >= NOW - 100;
+    p.blank = p.b == null; if (p.blank) p.b = mid;
+    p.living = !p.deadTag && (p.b >= NOW - 100 || p.blank);
     const lastEv = p.ev.length ? p.ev[p.ev.length - 1] : null;
     if (p.death) p.e = Math.max(p.death.y, p.b); else if (p.living) p.e = NOW; else p.e = Math.min(NOW, Math.max(lastEv ?? 0, p.b) + 12);
     p.s1 = p.birth ? p.b : p.ev.length ? p.ev[0] : 1e9;
@@ -119,31 +142,18 @@ function ancestors(p) {
   for (let i = 0; i < q.length; i++) for (const x of q[i].parents) if (!m.has(x)) { m.set(x, m.get(q[i]) + 1); q.push(x); }
   return m;
 }
-const G = n => n <= 0 ? '' : n === 1 ? 'great-' : n <= 3 ? 'great-'.repeat(n) : n + '× great-';
-const sx = (p, m, f, n) => p.sex === 'M' ? m : p.sex === 'F' ? f : n;
-const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-function blood(p, me, A) {              // what p is to me
-  const B = ancestors(p); let best = null;
-  for (const [x, u] of A) if (B.has(x)) { const d = B.get(x); if (!best || u + d < best.u + best.d) best = {u, d}; }
-  if (!best) return null;
-  const {u, d} = best;
-  if (!u && !d) return 'you';
-  if (!d) return u === 1 ? sx(p, 'father', 'mother', 'parent') : G(u - 2) + sx(p, 'grandfather', 'grandmother', 'grandparent');
-  if (!u) return d === 1 ? sx(p, 'son', 'daughter', 'child') : G(d - 2) + sx(p, 'grandson', 'granddaughter', 'grandchild');
-  if (u === 1 && d === 1) { const n = p.parents.filter(x => me.parents.includes(x)).length; return (n < 2 && p.parents.length + me.parents.length > 3 ? 'half-' : '') + sx(p, 'brother', 'sister', 'sibling'); }
-  if (d === 1) return (u === 2 ? '' : u === 3 ? 'great-' : G(u - 2)) + sx(p, 'uncle', 'aunt', 'aunt or uncle');
-  if (u === 1) return (d === 2 ? '' : d === 3 ? 'great-' : G(d - 2)) + sx(p, 'nephew', 'niece', 'niece or nephew');
-  const c = Math.min(u, d) - 1, r = Math.abs(u - d);
-  return ord(c) + ' cousin' + (r ? ` ${r === 1 ? 'once' : r === 2 ? 'twice' : r + ' times'} removed` : '');
+function blood(p, me, A) {              // steps up from me to the shared ancestor (u), then down to p (d)
+  let best = null; const m = new Map([[p, 0]]), q = [p];
+  for (let i = 0; i < q.length; i++) { const x = q[i], d = m.get(x), u = A.get(x); if (best && d >= best.u + best.d) break; if (u !== undefined && (!best || u + d < best.u + best.d)) best = {u, d, via: x}; for (const y of x.parents) if (!m.has(y)) { m.set(y, d + 1); q.push(y); } }
+  if (!best) return null; const {u, d, via} = best;
+  const shared = u === 1 && d === 1 ? p.parents.filter(x => me.parents.includes(x)).length : 2;
+  let side = ''; if (u > 1) { const par = me.parents.find(x => { const s = new Set([x]), w = [x]; for (const y of w) { if (y === via) return true; for (const z of y.parents) if (!s.has(z)) { s.add(z); w.push(z); } } return false; }); side = par?.sex || ''; }
+  return {u, d, sex: p.sex, side, half: shared < 2 && p.parents.length + me.parents.length > 3};
 }
 function relate(P, me) {
   const A = ancestors(me);
-  for (const p of P) p.rel = blood(p, me, A);
-  for (const p of P) if (!p.rel) {
-    const s = p.spouses.find(x => x.rel && !x.viaMarriage);
-    if (s) { p.viaMarriage = true; p.relText = s === me ? sx(p, 'your husband', 'your wife', 'your partner') : `${sx(p, 'husband', 'wife', 'partner')} of your ${s.rel}`; }
-  }
-  for (const p of P) { if (p.rel) p.relText = p.rel === 'you' ? 'the centre of this view' : 'your ' + p.rel; else if (!p.viaMarriage) p.relText = 'related by marriage'; delete p.viaMarriage; }
+  // worked out only when somebody looks at the person: {u, d, ...}, {of, ...} for a partner, or null
+  for (const p of P) { let v; delete p.kin; Object.defineProperty(p, 'kin', {configurable: true, get() { if (v === undefined) { v = blood(p, me, A); if (!v) for (const s of p.spouses) { const k = blood(s, me, A); if (k) { v = {of: k, sex: p.sex}; break; } } v ??= null; } return v; }}); }
   // spanning tree outward from me: parents, then children, then partners
   for (const p of P) { p.up = null; p.depth = -1; p.sub = []; p.branch = 6; }
   me.depth = 0; const q = [me];
@@ -157,6 +167,9 @@ function relate(P, me) {
     par.branch = 5;
     par.parents.slice().sort((a, b) => (a.sex === 'F') - (b.sex === 'F')).slice(0, 2).forEach((g, j) => { if (g.up === par) { g.branch = Math.min(1, i) * 2 + j; names.push({c: g.branch, p: g}); } });
   });
+  if (!names.length) {                  // nobody known further back: colour the lines going down instead
+    let top = me; for (let i = 0; i < 20 && top.children.length === 1 && top.children[0].up; i++) top = top.children[0];
+    top.children.filter(c => c.up).sort((a, b) => b.children.length - a.children.length).slice(0, 4).sort((a, b) => a.b - b.b).forEach((c, i) => { c.branch = i; names.push({c: i, p: c}); }); }
   for (const p of q) if (p.up && p.branch === 6) p.branch = p.up === me ? 4 : p.up.branch;
   return {anc: A, order: q, legend: names};
 }
@@ -168,96 +181,35 @@ function deepest(me) {                  // longest unbroken line of parents; tie
   go(me, [me]); return best;
 }
 
-/* ---------- places ---------- */
-let IDX = null;
-function gaz() {
-  if (IDX) return IDX; IDX = new Map();
-  for (const l of (root.GAZ || '').split('\n')) { const [n, la, lo, cc, reg, pop] = l.split('|'); if (!n) continue; const k = norm(n), o = {n, la: +la, lo: +lo, cc, reg, pop: +pop}; IDX.has(k) ? IDX.get(k).push(o) : IDX.set(k, [o]); }
-  return IDX;
-}
-const CC = {finland:'FI',suomi:'FI',sweden:'SE',sverige:'SE',ruotsi:'SE',norway:'NO',norge:'NO',estonia:'EE',viro:'EE',denmark:'DK',germany:'DE',deutschland:'DE',russia:'RU',canada:'CA',usa:'US','united states':'US',england:'GB',scotland:'GB',uk:'GB',ireland:'IE',france:'FR',italy:'IT',spain:'ES',poland:'PL',netherlands:'NL',australia:'AU',espana:'ES',mexico:'MX',argentina:'AR',brazil:'BR',brasil:'BR',chile:'CL',colombia:'CO',peru:'PE',venezuela:'VE',uruguay:'UY',paraguay:'PY',bolivia:'BO',ecuador:'EC',cuba:'CU',guatemala:'GT','costa rica':'CR','puerto rico':'PR',portugal:'PT',italia:'IT',polska:'PL',nederland:'NL',belgium:'BE',austria:'AT',switzerland:'CH',hungary:'HU',greece:'GR',ukraine:'UA',lithuania:'LT',latvia:'LV',iceland:'IS',wales:'GB','united kingdom':'GB','great britain':'GB','united states of america':'US',india:'IN',china:'CN',japan:'JP',philippines:'PH','south africa':'ZA','new zealand':'NZ',israel:'IL',turkey:'TR'};
-const ST = {alabama:'AL',alaska:'AK',arizona:'AZ',arkansas:'AR',california:'CA',colorado:'CO',connecticut:'CT',florida:'FL',georgia:'GA',idaho:'ID',illinois:'IL',indiana:'IN',iowa:'IA',kansas:'KS',kentucky:'KY',louisiana:'LA',maine:'ME',maryland:'MD',massachusetts:'MA',michigan:'MI',minnesota:'MN',mississippi:'MS',missouri:'MO',montana:'MT',nebraska:'NE',nevada:'NV','new york':'NY',ohio:'OH',oklahoma:'OK',oregon:'OR',pennsylvania:'PA',tennessee:'TN',texas:'TX',utah:'UT',virginia:'VA',washington:'WA',wisconsin:'WI',wyoming:'WY',ontario:'ON',quebec:'QC',manitoba:'MB',alberta:'AB'};
-const CAP = {ON:'08',QC:'10',MB:'03',AB:'01'};
-const ALIAS = {'helsingin pit':'vantaa','helsingin pitaja':'vantaa','helsingin mlk':'vantaa','helsingin maalaiskunta':'vantaa','helsinge':'vantaa'};   // the rural parish was renamed Vantaa in the 1970s
-const STC = {AK:[64,-152],CA:[37.2,-119.5],ID:[44.4,-114.6],IA:[42,-93.5],IL:[40,-89.2],MA:[42.3,-71.8],MI:[44.3,-85.4],MN:[46.3,-94.3],MT:[47,-109.6],NY:[42.9,-75.5],OH:[40.3,-82.8],OR:[43.9,-120.6],WA:[47.4,-120.5],WI:[44.6,-89.9],WY:[43,-107.5],ON:[44.5,-80.5],QC:[46.8,-71.9],MB:[50,-97.5],AB:[52,-114]};
-const PROV = new Set(['kuopio','viipuri','vaasa','oulu','mikkeli','hame','uusimaa','turku ja pori','pohjois-karjala','keski-suomi','etela-savo','pirkanmaa','ita-suomi','county']);
-function near1(a, b) {                 // one letter added, dropped, changed
-  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
-  let i = 0; while (i < a.length && a[i] === b[i]) i++;
-  let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
-  return Math.max(a.length, b.length) - i - j <= 1;
-}
-function places(P, override) {
-  const g = gaz(), count = new Map(), raws = new Map();
-  for (const p of P) for (const e of [...p.events, ...p.fams.flatMap(f => f.events)]) if (e.place) raws.set(e.place, (raws.get(e.place) || 0) + 1);
-  const ov = new Map(Object.entries(override || {}).map(([k, v]) => [norm(k), v]));
-  const look = s => { let cc = null, st = null; let t = ' ' + norm(s).replace(/[,.;()]/g, ' , ').replace(/\s+/g, ' ') + ' ';
-    for (const k in CC) if (t.includes(' ' + k + ' ')) { cc = CC[k]; t = t.replace(' ' + k + ' ', ' , '); }
-    for (const k in ST) if (t.includes(' ' + k + ' ')) { const c2 = CAP[ST[k]] ? 'CA' : 'US'; if (cc && cc !== c2) continue; st = ST[k]; cc = c2; t = t.replace(' ' + k + ' ', ' , '); }
-    const out = []; for (const part of t.split(',')) { const w = part.trim().split(' ').filter(Boolean); 
-      const full = w.join(' '); if (!full) continue; if (!ov.has(full) && ALIAS[full]) { out.push(ALIAS[full]); continue; } if (g.has(full) || ov.has(full)) { out.push(full); continue; }
-      for (const n of [2, 1]) for (let i = 0; i + n <= w.length; i++) { const x = w.slice(i, i + n).join(' '); if (x.length > 3 && (g.has(x) || ov.has(x)) && !out.includes(x)) out.push(x); } }
-    return {cc, st, out, t}; };
-  const L = new Map(); const ccs = {};
-  for (const [r, n] of raws) { const l = look(r); L.set(r, l); if (l.cc) ccs[l.cc] = (ccs[l.cc] || 0) + n; for (const x of l.out) count.set(x, (count.get(x) || 0) + n); }
-  const home = Object.keys(ccs).sort((a, b) => ccs[b] - ccs[a])[0] || (g.has([...count].sort((a, b) => b[1] - a[1])[0]?.[0]) ? g.get([...count].sort((a, b) => b[1] - a[1])[0][0]).sort((a, b) => b.pop - a.pop)[0].cc : null);
-  const res = new Map(), odd = [];
-  const choose = (k, cc, st) => { if (ov.has(k)) return {n: k[0].toUpperCase() + k.slice(1), la: ov.get(k)[0], lo: ov.get(k)[1]};
-    const c = g.get(k) || [], f = c.filter(x => cc ? x.cc === cc && (!st || x.reg === (CAP[st] || st)) : x.cc === home); const u = f.length ? f : cc ? [] : c.filter(x => x.pop >= 100); 
-    const s = u.slice().sort((a, b) => b.pop - a.pop)[0]; if (s && f.length > 1) return {...s, amb: true}; return s; };
-  for (const [r, n] of raws) {
-    const {cc, st, out, t} = L.get(r); let c = out.filter(x => choose(x, cc, st));
-    if (c.length > 1) { const d = c.filter(x => !PROV.has(x)); if (d.length) c = d; }
-    c.sort((a, b) => count.get(b) - count.get(a) || out.indexOf(b) - out.indexOf(a));
-    let hit = c[0] && choose(c[0], cc, st), how = '';
-    if (!hit) {                         // misspellings: first against this family's own places, then all
-      const words = t.split(',').flatMap(x => [x.trim(), ...x.trim().split(' ')]).filter(x => x.length >= 6);
-      const pool = [...count.keys()].sort((a, b) => count.get(b) - count.get(a));
-      let k = null; for (const w of words) { k = pool.find(x => count.get(x) >= 3 && near1(w, x)); if (k) break; }
-      if (!k) for (const w of words) if (w.length >= 12 || (w.length >= 8 && w.includes(' '))) { let b = null; for (const x of g.keys()) if (x[0] === w[0] && near1(w, x)) { const y = choose(x, cc, st); if (y && (!b || y.pop > b.pop)) b = {...y, k: x}; } if (b) { hit = b; how = 'spelling'; break; } }
-      if (k) { hit = choose(k, cc, st) || choose(k); how = 'spelling'; }
-    }
-    if (!hit && st && STC[st]) { hit = {n: Object.keys(ST).find(k => ST[k] === st).replace(/\b\w/g, x => x.toUpperCase()), la: STC[st][0], lo: STC[st][1]}; how = 'state'; }
-    if (hit?.amb) odd.push({r, n, why: 'ambiguous'});
-    else if (hit) { res.set(r, {name: hit.n, la: hit.la, lo: hit.lo, cc: hit.cc, how}); if (how === 'spelling') odd.push({r, n, why: 'spelling', to: hit.n}); }
-    else odd.push({r, n, why: 'missing'});
-  }
-  // stays: where a person was, by year
-  const cc = new Map(); for (const p of P) { p.stays = []; for (const e of [...p.events, ...p.fams.flatMap(f => f.events)]) { const h = e.place && res.get(e.place); if (!h) continue;
-      const y = e.date ? e.date.y : e.tag === 'BIRT' ? p.b : e.tag === 'DEAT' || e.tag === 'BURI' ? p.e : null; if (y != null) p.stays.push({y, h}); }
-    p.stays.sort((a, b) => a.y - b.y); for (const s of p.stays) { const k = s.h.name + s.h.la + s.h.lo; const o = cc.get(k) || {...s.h, who: new Set()}; o.who.add(p); cc.set(k, o); } }
-  // Finnish history is shown only when more than half of the people with a place have a Finnish one
-  const some = P.filter(p => p.stays.length), finnish = some.length > 0 && some.filter(p => p.stays.some(s => s.h.cc === 'FI')).length > some.length / 2;
-  return {res, odd, finnish, spots: [...cc.values()].sort((a, b) => b.who.size - a.who.size)};
-}
-
-/* ---------- what the file says ---------- */
+/* ---------- what the file says: [key, values, person] so that it can be worded in any language ---------- */
+const km = (a, b) => { const r = Math.PI / 180, s = Math.sin((b.la - a.la) * r / 2) ** 2 + Math.cos(a.la * r) * Math.cos(b.la * r) * Math.sin((b.lo - a.lo) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(s))); };
 function facts(P, me) {
-  const F = [], full = P.filter(p => p.age != null), by = (a, f) => a.slice().sort((x, y) => f(y) - f(x));
-  const e = by(P.filter(p => p.birth), p => -p.birth.y)[0]; if (e) F.push({h: 'Earliest birth', t: `${e.birth.text}`, p: e});
-  const o = by(full, p => p.age)[0]; if (o) F.push({h: 'Longest life', t: `about ${o.age} years`, p: o});
-  const c = by(P, p => p.children.length)[0]; if (c?.children.length) F.push({h: 'Most children in the file', t: `${c.children.length} children`, p: c});
-  const d = deepest(me); if (d.length > 1) F.push({h: 'Deepest line', t: `${d.length - 1} generations back`, p: d[d.length - 1]});
-  const nm = {}; for (const p of P) { const g = p.given.split(/[ ,]/)[0]; if (g) nm[g] = (nm[g] || 0) + 1; }
-  F.push({h: 'Most common first names', t: Object.entries(nm).sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => `${x[0]} (${x[1]})`).join(', ')});
-  for (let y = 1500; y < NOW; y += 100) { const a = full.filter(p => p.birth.y >= y && p.birth.y < y + 100 && p.age >= 15).map(p => p.age).sort((a, b) => a - b); if (a.length >= 8) F.push({h: `Born in the ${y}s`, t: `half lived past ${a[a.length >> 1]}, among ${a.length} who reached 15 and have both years in the file`}); }
+  const F = [], full = P.filter(p => p.age != null), top = (a, f) => a.reduce((x, y) => x === null || f(y) > f(x) ? y : x, null);
+  const e = top(P.filter(p => p.birth), p => -p.birth.y); if (e) F.push(['f_first', {d: e.birth}, e]);
+  const o = top(full, p => p.age); if (o) F.push(['f_long', {n: o.age}, o]);
+  const c = top(P, p => p.children.length); if (c?.children.length) F.push(['f_kids', {n: c.children.length}, c]);
+  const d = deepest(me); if (d.length > 1) F.push(['f_deep', {n: d.length - 1}, d[d.length - 1]]);
+  let far = null; for (const p of P) for (let i = 1; i < (p.stays || []).length; i++) { const a = p.stays[i - 1].h, b = p.stays[i].h; if (a.how === 'country' || b.how === 'country') continue; const q = km(a, b); if (q > 60 && (!far || q > far.q)) far = {q, a, b, p}; }
+  if (far) F.push(['f_far', {n: Math.round(far.q / 10) * 10, a: far.a.name, b: far.b.name}, far.p]);
+  const nm = new Map(); for (const p of P) { const g = p.given.split(/[ ,]/)[0]; if (g.length > 1) nm.set(g, (nm.get(g) || 0) + 1); }
+  F.push(['f_names', {t: [...nm].sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => `${x[0]} (${x[1]})`).join(', ')}]);
+  const lo = e ? Math.floor(e.birth.y / 100) * 100 : 1500; for (let y = lo; y < NOW; y += 100) { const a = full.filter(p => p.birth.y >= y && p.birth.y < y + 100 && p.age >= 15).map(p => p.age).sort((a, b) => a - b); if (a.length >= 8) F.push(['f_age', {y, n: a[a.length >> 1], m: a.length}]); }
   return F;
 }
 function checks(P) {
-  const C = [], y = d => d && d.exact ? d.y : null, add = (p, t) => C.push({p, t});
+  const C = [], y = d => d && d.exact ? d.y : null, add = (p, k, v = {}) => C.push([k, v, p]);
   for (const p of P) {
     const b = y(p.birth), d = y(p.death);
-    if (b && d && d < b) add(p, `died ${d}, before being born ${b}`);
-    if (p.age > 104) add(p, `lived ${p.age} years. Possible, but worth a look`);
-    
-    for (const q of p.parents) { const pb = y(q.birth), pd = y(q.death);
-      if (b && pb) { const a = b - pb; if (a < 15) add(p, `${q.name} would have been ${a} at this birth`); else if (q.sex === 'F' && a > 50) add(p, `mother ${q.name} would have been ${a} at this birth`); else if (a > 75) add(p, `${q.name} would have been ${a} at this birth`); }
-      if (b && pd && b > pd + (q.sex === 'F' ? 0 : 1)) { const alt = q.events.find(e => e.tag === 'DEAT' && e.date && e.date.y >= b); add(p, `born ${b}, after ${q.name} died in ${pd}` + (alt ? `. The other file says ${alt.date.y}, which fits` : '')); } }
-    if (p.parents.length > 2) add(p, `has ${p.parents.length} parents in the file`);
-    for (const f of p.fams) for (const e of f.events) if (e.tag === 'MARR' && e.date?.exact && b && e.date.y - b < 15) add(p, `married at ${e.date.y - b}`);
+    if (b && d && d < b) add(p, 'c_before', {b, d});
+    if (p.age > 104) add(p, 'c_old', {n: p.age});
+    for (const q of p.parents) { if (Object.keys(p.link).some(k => k.split(',').includes(q.id))) continue; const pb = y(q.birth), pd = y(q.death);
+      if (b && pb) { const n = b - pb; if (n < 15 || n > (q.sex === 'F' ? 50 : 75)) add(p, 'c_age', {q, n}); }
+      if (b && pd && b > pd + (q.sex === 'F' ? 0 : 1)) { const alt = q.events.find(e => e.tag === 'DEAT' && e.date && e.date.y >= b); add(p, alt ? 'c_after_ok' : 'c_after', {b, q, d: pd, alt: alt?.date.y}); } }
+    if (p.parents.length > 2 && !Object.keys(p.link).length) add(p, 'c_parents', {n: p.parents.length});
+    for (const f of p.fams) for (const e of f.events) if (e.tag === 'MARR' && e.date?.exact && b && e.date.y - b < 15) add(p, 'c_married', {n: e.date.y - b});
   }
-  for (const p of P) for (const d of p.diff) add(p, d);
-  const seen = {}; for (const p of P) if (p.birth && p.sur) { const k = norm(p.name) + p.birth.y; if (seen[k]) add(p, `same name and birth year as another person: possibly entered twice`); seen[k] = 1; }
+  for (const p of P) for (const d of p.diff) add(p, 'c_text', {t: d});
+  const seen = {}; for (const p of P) if (p.birth && p.sur) { const k = norm(p.name) + p.birth.y + '|' + p.parents.map(x => x.i).sort(); if (seen[k]) add(p, 'c_twice'); seen[k] = 1; }
   return C;
 }
 
@@ -265,7 +217,7 @@ function checks(P) {
 function layout(P, order) {
   const lone = P.filter(p => p.depth < 0);
   for (let i = order.length - 1; i >= 0; i--) { const p = order[i]; p.w = Math.max(1, p.sub.reduce((s, x) => s + x.w, 0)); }
-  const R = 10; let maxR = 0;
+  const R = 10 * Math.max(1, Math.sqrt(P.length / 900)); let maxR = 0;
   order[0].a0 = 0; order[0].a1 = Math.PI * 2;
   for (const p of order) {
     const a = (p.a0 + p.a1) / 2, r = p.depth ? R * Math.pow(p.depth, .92) : 0; p.ra = a; p.rr = r; p.rx = Math.cos(a) * r; p.rz = Math.sin(a) * r; maxR = Math.max(maxR, r);
@@ -279,6 +231,6 @@ function layout(P, order) {
   lone.forEach((p, i) => { const a = i * 2.39996, r = maxR + 18 + Math.sqrt(i) * 3; p.ra = a; p.rr = r; p.rx = Math.cos(a) * r; p.rz = Math.sin(a) * r; p.lx = n++; });
   return {maxR: maxR + (lone.length ? 18 + Math.sqrt(lone.length) * 3 : 0), n};
 }
-root.Family = {NOW, decode, parse, build, relate, pathBetween, deepest, places, facts, checks, layout, norm, date, clean};
+root.Family = {NOW, decode, parse, build, relate, pathBetween, deepest, facts, checks, layout, norm, date, dateText, clean, km};
 if (typeof module !== 'undefined') module.exports = root.Family;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).TF={"a1":["Crozet","Kerguelen","Saint-Paul-et-Amsterdam","Îles Éparses","Terre-Adélie"],"a2":["Tromelin Island|3|-1589|5452|Ile Tromelin","Europa Island|3|-2233|4037|Ile Europa","Bassas da India|3|-2148|3967","Juan de Nova Island|3|-1706|4273|Ile Juan de Nova","Glorioso Islands|3|-1155|4734|Iles Glorieuses"],"p":"Port-aux-Français|-4935|7022|1||1*|Port o Franse;Port-o-Franseh\nAlfred Faure|-4643|5186|||1|Alfred Fo;Alfred-Faure-Station\nMartin-de-Viviès|-3780|7757|2||1"};

@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).SX={"a1":[],"a2":[],"p":"Philipsburg|1803|-6305|||2*|Filip'smpournk;Filipsburg;Filipsburga;Filipsburgas;Filipsburq\nCul de Sac|1805|-6307|||9|Duth Cul de Sac\nLower Prince’s Quarter|1805|-6304|||8|Beneden Prinsen;Beneden Prinsen Kwartier;Louehr-Prins-Kuoter;Louer Prins Kvoteris;xia wang zi qu\nKoolbaai|1804|-6308|||6|Cole Bay\nLittle Bay|1803|-6306|||6\nUpper Prince’s Quarter|1803|-6303|||5|Boven Prinsen;Boven Prinsen Kwartier\nSimson Bay Village|1804|-6312|||1|Simsonbaai;Simsons Bay\nExperiment|1803|-6304|||1"};

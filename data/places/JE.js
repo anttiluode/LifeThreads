@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).JE={"a1":["St Clement","St Saviour","St. Brelade","Grouville","St Mary","St Lawrence","St Peter","St Ouen","St John","Trinity","St Martîn","St Helier"],"a2":[],"p":"Saint Helier|4919|-210|11||28*|Sankt' Heliero;Sent-Khel'er;St Helier;seinteuhellieo\nLe Hocq|4917|-206|0||1*\nSt Lawrence|4922|-214|||6\nSt Martin|4922|-205|10||4\nTrinity|4923|-209|9||4|La Trinite;La Trinnete\nSaint John|4925|-214|8||4|Saint Jean;Saint John's;Saint John's Church;St. John;St. John's Church"};

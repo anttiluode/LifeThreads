@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).MC={"a1":["Municipality of Monaco"],"a2":[],"p":"Monaco|4374|742|0||33*|Monako;Munegu\nMonte-Carlo|4374|743|0||17|Monte Karlo;Montecarlo\nLa Condamine|4373|742|0||13|Condamine;La-Kondamin\nLa Rousse|4375|743|0||8\nJardin Exotique|4373|741|0||6\nFontvieille|4373|742|0||4|Fontvielha;Fontvill';Fonv'ej;Fonvjejus;Fonvyey\nMareterra|4374|743|0||4\nSaint-Roman|4375|743|0||3|La Rousse - Saint Roman;San Romano\nMoneghetti|4374|742|0||3|Les Moneghetti;Monegetti;Monegue\nLes Révoires|4373|741|0||3\nLarvotto|4374|743|0||3"};

@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).GI={"a1":[],"a2":[],"p":"Gibraltar|3614|-535|||27*|Calpe;Cebelitarik;Cebelitarık;Djibraltar;Gibbilterra;Gibilterra;Gibraltaras;Gibraltaro;Kamaka;Xibraltar;gybrltr;jbl tarq;jibeulolteo;jiburarutaru;mhmyt jbl tarq;zhi bu luo tuo\nReclamation Areas|3614|-536|||14\nSouth District|3611|-535|||6|Europa Point\nTown Area|3612|-535|||4\nUpper Town|3614|-535|||3\nSandpits|3614|-536|||3\nCatalan Bay|3614|-534|||1|Caleta;Catalan"};

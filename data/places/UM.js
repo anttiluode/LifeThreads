@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).UM={"a1":["Wake Island","Navassa Island","Baker Island","Howland Island","Jarvis Island","Johnston Atoll","Kingman Reef","Midway Islands","Palmyra Atoll"],"a2":[],"p":"Wake|1930|16664|0||1|Anen Kio;San Francisco\nMidway|2821|-17738|7||1|Kuaihelani;Miduehj\nPalmyra|589|-16208|8||1|Palmira;Palmiras\nJohnston|1673|-16953|5||1|Conston;Dzonstona"};

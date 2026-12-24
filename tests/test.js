@@ -1,6 +1,6 @@
 // node tests/test.js
 const fs = require('fs'), path = require('path'), assert = require('assert'), R = path.join(__dirname, '..');
-(0, eval)(fs.readFileSync(path.join(R, 'data/gaz.js'), 'utf8')); const F = require('../js/family.js'); let n = 0;
+const F = globalThis.Family = require('../js/family.js'), Pl = require('../js/places.js'), W = require('../js/words.js'); let n = 0;
 const T = (name, f) => { f(); n++; console.log('ok', name); };
 const ged = `0 HEAD
 0 @I1@ INDI
@@ -58,11 +58,10 @@ const ged = `0 HEAD
 0 TRLR`;
 const {P} = F.build(ged.replace(/\n/g, '\r\n')), by = k => P.find(p => p.name.startsWith(k)), me = by('Me'), r = F.relate(P, me);
 T('names, dates and approximate dates', () => { assert.equal(me.birth.y, 1970); assert(me.birth.exact); assert(!by('Dad').birth.exact); assert.equal(by('Dad').death.y, 1991); });
-T('relationships', () => { assert.equal(by('Dad').rel, 'father'); assert.equal(by('Aunt').rel, 'aunt'); assert.equal(by('Cousin').rel, '1st cousin'); assert.equal(by('Gran').rel, 'grandmother'); });
+T('relationships', () => { const k = x => W.kin(by(x).kin); assert.equal(k('Dad'), 'your father'); assert.equal(k('Aunt'), 'your aunt'); assert.equal(k('Cousin'), 'your 1st cousin'); assert.equal(k('Gran'), 'your grandmother'); });
 T('unknown birth stays unknown', () => { assert.equal(by('Mum').birth, null); assert(Number.isFinite(by('Mum').b)); });
 T('years in a note count as evidence', () => { const g = by('Gran'); assert.equal(g.notes[0], 'Isäntä 1901 - 1920'); assert.equal(g.s1, 1901); assert(g.b <= 1901); });
-T('clashing dates are reported', () => assert(F.checks(P).some(c => c.p === me && /after Mum/.test(c.t))));
-T('parish is chosen over the old province, never invented', () => { const g = F.places(P); assert.equal(g.res.get('Kitee, Kuopio, Finland').name, 'Kitee'); });
+T('clashing dates are reported', () => assert(F.checks(P).some(c => c[2] === me && c[0] === 'c_after' && c[1].q === by('Mum'))));
 T('unconnected and circular records do not hang', () => { const l = F.layout(P, r.order); assert.equal(l.n, P.length); assert(P.every(p => Number.isFinite(p.rx) && Number.isFinite(p.lx))); });
 T('Windows-1252 text', () => assert.equal(F.decode(Uint8Array.from([0x30, 0x20, 0xe4]).buffer), '0 ä'));
 T('sample file', () => { const d = F.build(fs.readFileSync(path.join(R, 'sample/invented-family.ged'), 'utf8')); F.relate(d.P, d.P[0]); assert(d.P.length > 300); });
@@ -74,9 +73,21 @@ T('merge joins Heikki and Henrik, keeps the fuller date', () => { assert.equal(j
 T('merge keeps both when dates disagree', () => assert(/1930 in MyHeritage, 1931 in Geni/.test(jn('Heikki')[0].diff.join())));
 T('merge does not join different mothers, and says so', () => { assert.equal(jn('Riitta').length + jn('Olga').length, 2); assert.equal(mg.report.apart.length, 1); });
 T('merge does not join two sisters called Anna', () => assert.equal(jn('Anna').length, 2));
-const fam = pl => { const d = F.build('0 HEAD\n' + pl.map((x, i) => `0 @I${i}@ INDI\n1 NAME P${i} /X/\n1 BIRT\n2 DATE ${1800 + i}\n2 PLAC ${x}\n`).join('')); return F.places(d.P); };
-T('Finnish history only for mostly Finnish families', () => {
-  for (const [name, pl] of Object.entries({usa: ['Chicago, Illinois, USA', 'Boston, Massachusetts, USA', 'Duluth, Minnesota, USA', 'Vaasa, Finland'], spain: ['Sevilla, España', 'Granada, España', 'Córdoba, España'], south: ['Buenos Aires, Argentina', 'Córdoba, Argentina', 'Lima, Peru', 'São Paulo, Brazil'], sweden: ['Uppsala, Sweden', 'Falun, Sweden'], none: ['Nowhereville']})) assert.equal(fam(pl).finnish, false, name);
-  assert.equal(fam(['Kitee', 'Vihti, Finland', 'Boston, Massachusetts, USA']).finnish, true); });
-T('the same town name goes to the right country', () => { const at = p => fam([p]).res.get(p); assert(at('Córdoba, España').lo > -6); assert(at('Córdoba, Argentina').lo < -60); });
-console.log(n + ' tests passed');
+T('old and other calendars, medieval years', () => { const y = s => F.date(s)?.y; assert.equal(y('ABT 980'), 980); assert.equal(y('44 B.C.'), -44); assert.equal(y('11 FEB 1731/32'), 1731); assert.equal(y('@#DFRENCH R@ 12 VEND 3'), 1794); assert.equal(y('@#DFRENCH R@ 12 GERM 3'), 1795); assert.equal(y('@#DHEBREW@ 5 NSN 5700'), 1940); assert.equal(y('(unknown)'), undefined); });
+T('ANSEL text', () => assert.equal(F.decode(Uint8Array.from([...Buffer.from('0 HEAD\n1 CHAR ANSEL\n1 NOTE '), 0xe8, 0x61, 0xe2, 0x65, 0xb2]).buffer).split('NOTE ')[1], 'äéø'));
+T('adoption is kept', () => { const Q = F.build('0 HEAD\n0 @A@ INDI\n1 NAME A /X/\n1 FAMC @F@\n2 PEDI adopted\n0 @B@ INDI\n1 NAME B /X/\n0 @F@ FAM\n1 HUSB @B@\n1 CHIL @A@\n').P; assert.equal(Object.values(Q[0].link)[0], 'adopted'); });
+const Share = require('../js/share.js');
+T('a page to share holds no living people and no contact details', () => { const src = '0 HEAD\n1 SUBM @S@\n0 @S@ SUBM\n1 NAME Owner Person\n0 @A@ INDI\n1 NAME Secret /Young/\n1 BIRT\n2 DATE 1990\n2 PLAC Hidden Town\n1 EMAIL a@b.fi\n1 FAMC @F@\n0 @B@ INDI\n1 NAME Old /Young/\n1 BIRT\n2 DATE 1850\n1 DEAT\n2 DATE 1910\n1 RESI\n2 ADDR x@@y.com\n2 EMAIL q@w.fi\n0 @F@ FAM\n1 HUSB @B@\n1 CHIL @A@\n';
+  const h = Share.clean(src, true).text, a = Share.clean(src, false).text; assert(!/Secret|1990|Hidden|Owner|@b\.fi|y\.com|w\.fi/.test(h)); assert(/Old/.test(h)); assert(/Secret/.test(a) && !/Owner|@b\.fi|y\.com|w\.fi/.test(a)); });
+T('every phrase exists in every language with the same blanks', () => { const g = s => (s.match(/\{\w+\}/g) || []).sort().join(); for (const l in W.LANGS) for (const k in W.W.en) { assert(W.W[l][k], l + ' ' + k); assert.equal(g(W.W[l][k]), g(W.W.en[k]), l + ' ' + k); } });
+(async () => {
+  const fam = async (pl, y = 1850) => { const d = F.build('0 HEAD\n' + pl.map((x, i) => `0 @I${i}@ INDI\n1 NAME P${i} /X/\n1 BIRT\n2 DATE ${y}\n2 PLAC ${x}\n1 DEAT\n2 DATE ${y + 60}\n2 PLAC ${x}\n`).join('')); await Pl.prepare(d.P); const g = Pl.resolve(d.P); return {...g, P: d.P, h: Pl.history(d.P, g.people)}; };
+  const TA = async (name, f) => { await f(); n++; console.log('ok', name); };
+  await TA('parish is chosen over the old province', async () => assert.equal((await fam(['Kitee, Kuopio, Finland'])).res.get('Kitee, Kuopio, Finland').name, 'Kitee'));
+  await TA('history belongs to the country', async () => { for (const [cc, pl] of [['US', ['Chicago, Illinois, USA', 'Duluth, Minnesota, USA']], ['ES', ['Sevilla, España', 'Granada, España']], ['AR', ['Buenos Aires, Argentina']], ['SE', ['Uppsala, Sweden']], ['FI', ['Kitee', 'Vihti, Finland']]]) { const h = (await fam(pl)).h.events; assert(h.length, cc); assert(h.every(e => e.cc === cc), cc); } });
+  await TA('nobody there, nothing shown', async () => { assert.equal((await fam(['Nowhereville'])).h.events.length, 0); assert((await fam(['Kitee, Finland'], 1750)).h.events.every(e => e.a <= 1810)); });
+  await TA('same names in different countries', async () => { const p = ['Córdoba, España', 'Córdoba, Argentina', 'Boston, Suffolk, Massachusetts, USA', 'Halifax, NS, Canada', 'Halifax, Yorkshire, England'], r = (await fam(p)).res; const lo = p.map(x => Math.round(r.get(x).lo)); assert.deepEqual(lo, [-5, -64, -71, -64, -2]); });
+  await TA('a farm is not mistaken for a far-off town, a state not for a county', async () => { const r = (await fam(['Puumala, Nurmes, Finland', 'Iowa, USA', 'Boston, Massachusetts, USA'])).res; assert.equal(r.get('Puumala, Nurmes, Finland').name, 'Nurmes'); assert.equal(r.get('Iowa, USA').name, 'Iowa'); });
+  await TA('unclear places are left off', async () => { const g = await fam(['Pyhäjärvi, Finland', 'Kitee, Finland']); assert(!g.res.has('Pyhäjärvi, Finland')); assert.equal(g.odd[0].why, 'ambiguous'); });
+  console.log(n + ' tests passed');
+})().catch(e => { console.error(e); process.exit(1); });

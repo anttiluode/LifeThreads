@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).MF={"a1":[],"a2":[],"p":"Marigot|1807|-6308|||6*|Marigo;Marigoto;Marinko;Mariqo;Marygo\nGrand-Case|1810|-6305|||7|Grande Case\nConcordia|1806|-6308|||7\nSandy Ground|1806|-6310|||4\nQuartier d’Orléans|1807|-6304|||4|Orleans\nColombier|1807|-6306|||4|Quartier de Colombier;Quartier du Colombier\nAgrément|1808|-6308|||2\nOyster Pond|1806|-6302|||2\nSaint-James|1806|-6309|||2"};

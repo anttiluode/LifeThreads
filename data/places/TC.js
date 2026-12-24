@@ -1,0 +1,2 @@
+// GeoNames.org, CC BY 4.0
+(window.PLACES||(window.PLACES={})).TC={"a1":[],"a2":[],"p":"Cockburn Town|2146|-7114|||4*|Kobern Taun;Kobern Taunas;Kobərn Taun;Kokburn Taun;Kokburno\nProvidenciales|2178|-7225|||24|Provo\nFive Cays Settlement|2176|-7227|||4\nWheeland|2181|-7228|||4\nThe Bight Settlements|2178|-7220|||3|The Bight\nKew|2191|-7199|||2\nBlue Hills Settlements|2181|-7228|||2|Blue Hills\nCockburn Harbour|2149|-7153|||1\nPalm Grove|2145|-7114|||1\nBottle Creek Settlements|2188|-7192|||1|Bottle Creek\nWhitby|2195|-7197|||1"};
