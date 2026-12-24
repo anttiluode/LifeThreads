@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Life Threads</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl"></canvas><canvas id="over"></canvas>
+
+<header>
+  <h1 id="title">Life Threads</h1>
+  <p id="sub">Every life is a thread. Height is time.</p>
+  <nav id="views" aria-label="View" hidden>
+    <button data-v="roots" aria-pressed="true">Roots</button><button data-v="loom" aria-pressed="false">Loom</button><button data-v="land" aria-pressed="false">Land</button>
+  </nav>
+  <p id="hint"></p>
+</header>
+
+<div id="tools" hidden>
+  <div id="find"><input id="q" type="search" placeholder="Find a person" autocomplete="off" aria-label="Find a person"><ul id="hits"></ul></div>
+  <button id="b-line">Walk the deepest line</button>
+  <button id="b-facts">What the file says</button>
+  <button id="b-check">Things to check</button>
+  <label><input type="checkbox" id="c-live"> Hide living people</label>
+  <label><input type="checkbox" id="c-turn"> Turn slowly</label>
+  <button id="b-open">Open another file</button>
+</div>
+
+<aside id="card" hidden></aside>
+<div id="legend" hidden></div>
+
+<footer id="time" hidden>
+  <button id="play">Grow</button>
+  <output id="year"></output>
+  <div id="track"><canvas id="tl"></canvas><input id="yr" type="range" aria-label="Year"></div>
+</footer>
+
+<section id="start">
+  <h2>Open a family tree</h2>
+  <p>Drop a GEDCOM file (.ged) here, or several of the same family to join them. They are read on this computer and never uploaded.</p>
+  <p><button id="s-open">Choose a file</button> <button id="s-sample">Show an invented family</button></p>
+  <p id="err" role="alert"></p>
+</section>
+<input id="file" type="file" accept=".ged,.gedcom" multiple hidden>
+<div id="tip"></div>
+
+<script src="lib/three.min.js"></script>
+<script src="data/gaz.js"></script>
+<script src="data/world.js"></script>
+<script src="data/sample.js"></script>
+<script src="js/family.js"></script>
+<script src="js/merge.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

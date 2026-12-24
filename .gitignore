@@ -1,0 +1,7 @@
+# family data never goes into the repository
+*.ged
+!sample/invented-family.ged
+*.gedcom
+/*.html
+!/index.html
+places.json
